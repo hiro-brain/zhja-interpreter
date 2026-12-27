@@ -16,7 +16,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
 <link rel="icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css?v=20261227g">
+<link rel="stylesheet" href="./style.css?v=20261227h">
 </head>
 <body>
 <header>
@@ -27,6 +27,18 @@
 <main id="log" class="pane">
   <div id="empty"><p>下の丸いボタンを押して話してください。話している途中から訳が出ます。</p><p id="hint"></p></div>
 </main>
+<div id="cards" hidden>
+  <section class="card" id="cardIn" data-side="partner">
+    <div class="card-head"><button type="button" class="dir" aria-haspopup="dialog"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-5-5l5 5-5 5"/></svg><span></span></button><button type="button" class="say" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.500 9.5zM15.500 9a4 4 0 010 6M18 6.500a8 8 0 010 11"/></svg></button><button type="button" class="cp"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/></svg></button></div>
+    <div class="pane"><p class="wait"><span></span><span></span></p></div>
+    <button type="button" class="to-latest" hidden>最新へ</button>
+  </section>
+  <section class="card" id="cardOut" data-side="me">
+    <div class="card-head"><button type="button" class="dir" aria-haspopup="dialog"><span></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-5-5l5 5-5 5"/></svg><span></span></button><button type="button" class="say" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.500 9.5zM15.500 9a4 4 0 010 6M18 6.500a8 8 0 010 11"/></svg></button><button type="button" class="cp"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 00-2-2H6a2 2 0 00-2 2v8a2 2 0 002 2h2"/></svg></button></div>
+    <div class="pane"><p class="wait"><span></span><span></span></p></div>
+    <button type="button" class="to-latest" hidden>最新へ</button>
+  </section>
+</div>
 <button id="latest" type="button" hidden>最新へ</button>
 <footer>
   <div id="message" role="alert" hidden><span></span><button type="button"></button></div>
@@ -59,6 +71,7 @@
   <div class="choices">
     <button type="button" data-view="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h11M4 15h16M4 19h11"/></svg><span><strong>上下</strong>原文の下に訳</span></button>
     <button type="button" data-view="split"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14M6 10h3M15 10h3M6 14h3M15 14h3"/></svg><span><strong>左右</strong>言語ごとに左右の列。横向きに向いています</span></button>
+    <button type="button" data-view="cards"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="8" rx="2"/><rect x="4" y="13" width="16" height="8" rx="2"/></svg><span><strong>言語別</strong>話した言語ごとに2つの枠</span></button>
     <button type="button" data-view="face"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 9V3m-3 3l3-3 3 3M12 15v6m-3-3l3 3 3-3"/></svg><span><strong>対面</strong>上半分を相手に向ける</span></button>
   </div>
   <form method="dialog"><button type="submit">閉じる</button></form>
@@ -96,6 +109,6 @@
     <button type="submit">保存する</button>
   </form>
 </dialog>
-<script type="module" src="./app.js?v=20261227g"></script>
+<script type="module" src="./app.js?v=20261227h"></script>
 </body>
 </html>

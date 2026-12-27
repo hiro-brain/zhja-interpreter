@@ -1,4 +1,4 @@
-import { Transcript } from './transcript.js?v=20261227g';
+import { Transcript } from './transcript.js?v=20261227h';
 
 const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 const CONFIG = {
@@ -39,7 +39,7 @@ if (prefs.partner !== ANY && (!LANGS[prefs.partner] || prefs.partner === prefs.m
 if (prefs.speak === 'ja') prefs.speak = 'me'; // 以前の版の保存値
 if (!['off', 'auto', '2', '3', '4', '5', '6'].includes(prefs.who)) prefs.who = 'auto'; // 以前の版の保存値
 if (!SIZES.includes(prefs.size)) prefs.size = SIZES.find((n) => n >= Number(prefs.size)) || 24;
-if (!['list', 'split', 'face'].includes(prefs.view) || prefs.partner === ANY && prefs.view === 'face') prefs.view = 'list';
+if (!['list', 'split', 'cards', 'face'].includes(prefs.view) || prefs.partner === ANY && prefs.view === 'face') prefs.view = 'list';
 
 let toPinyin = null;
 function set(k, v) {
@@ -57,7 +57,9 @@ async function applyPrefs() {
   $('hint').textContent = LANGS[partner]?.hint || '';
   $('hint').lang = htmlLang(partner);
   $('paneTop').hidden = $('paneBottom').hidden = !face;
-  $('log').hidden = face;
+  $('cards').hidden = prefs.view !== 'cards';
+  $('log').hidden = face || prefs.view === 'cards';
+  paintCards();
   for (const b of $('views').querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === prefs.view);
   $('smaller').disabled = prefs.size === SIZES[0];
   $('larger').disabled = prefs.size === SIZES.at(-1);
@@ -178,19 +180,22 @@ function openPerson(s) {
 const HUES = [150, 60, 300, 200, 25, 105]; // 話者の印の色
 const LINE = '<span></span><span class="pending"></span><small lang="zh-Latn"></small>';
 
-// 1つの欄。reader があれば「その人が読む言葉」だけを出す（対面用）
+// 1つの欄。reader があれば「その人が読む言葉」だけを出す（対面用）。pick があれば、選ばれた発言だけを出す（言語別用）
 class Pane {
-  constructor(el, reader) {
-    this.el = el; this.reader = reader; this.rows = new Map(); this.follow = true;
+  constructor(el, { reader, pick, latest } = {}) {
+    this.el = el; this.reader = reader; this.pick = pick; this.rows = new Map(); this.follow = true;
+    if (latest) latest.onclick = () => this.toEnd();
     el.addEventListener('scroll', () => {
       this.follow = el.scrollHeight - el.scrollTop - el.clientHeight < 60; // 上に戻って読んでいる間は追わない
-      if (!reader) $('latest').hidden = this.follow;
+      if (latest) latest.hidden = this.follow;
     }, { passive: true });
   }
   toEnd() { this.follow = true; this.el.scrollTop = this.el.scrollHeight; }
+  get hidden() { return !!this.el.closest('[hidden]'); }
   render() {
-    if (this.el.hidden) return;
-    const segs = transcript.segs, seat = segs.map(seatOf), live = new Set(segs.map((s) => s.id)), reader = this.reader?.();
+    if (this.hidden) return;
+    transcript.segs.forEach(seatOf); // 席は、欄に関係なく話した順に決める
+    const segs = this.pick ? transcript.segs.filter(this.pick) : transcript.segs, seat = segs.map(seatOf), live = new Set(segs.map((s) => s.id)), reader = this.reader?.();
     for (const [id, r] of this.rows) if (!live.has(id)) { r.remove(); this.rows.delete(id); }
     segs.forEach((s, i) => {
       let r = this.rows.get(s.id);
@@ -224,13 +229,18 @@ class Pane {
     if (this.follow) this.toEnd();
   }
 }
-const mainPane = new Pane($('log'));
-const panes = [mainPane, new Pane($('paneTop'), () => prefs.partner), new Pane($('paneBottom'), () => prefs.me)];
+const isMine = (s) => { target(s); return s.lang === s.me; };
+const cards = [...document.querySelectorAll('.card')].map((el) => ({ el, mine: el.dataset.side === 'me', pick: (s) => isMine(s) === (el.dataset.side === 'me') }));
+const panes = [
+  new Pane($('log'), { latest: $('latest') }),
+  new Pane($('paneTop'), { reader: () => prefs.partner }), new Pane($('paneBottom'), { reader: () => prefs.me }),
+  ...cards.map(({ el, pick }) => new Pane(el.querySelector('.pane'), { pick, latest: el.querySelector('.to-latest') })),
+];
 function render() {
   $('empty').hidden = transcript.segs.length > 0;
+  for (const { el, pick } of cards) el.querySelector('.wait').hidden = transcript.segs.some(pick);
   for (const p of panes) p.render();
 }
-$('latest').addEventListener('click', () => mainPane.toEnd());
 $('viewOpen').addEventListener('click', () => $('views').showModal());
 $('views').addEventListener('click', (e) => {
   const view = e.target.closest('[data-view]')?.dataset.view;
@@ -238,10 +248,38 @@ $('views').addEventListener('click', (e) => {
   $('views').close();
   if (view === 'face' && prefs.partner === ANY) return setMessage('対面表示は、相手の言語を選ぶと使えます。', { label: '選ぶ', run: openLangs });
   set('view', view);
-  for (const p of panes) if (!p.el.hidden) p.toEnd();
+  for (const p of panes) if (!p.hidden) p.toEnd();
 });
 // 端末の向きを変えても、最新を見ていたなら最新のままにする
-window.addEventListener('resize', () => { for (const p of panes) if (!p.el.hidden && p.follow) p.toEnd(); });
+window.addEventListener('resize', () => { for (const p of panes) if (!p.hidden && p.follow) p.toEnd(); });
+
+/* ---------- 言語別の枠 ---------- */
+// 枠のスピーカーは「その枠の訳を読むか」。下の読み上げボタン・設定の「読む訳」と同じものを切り替える
+const says = (mine) => voiceOn && (prefs.speak === 'both' || (prefs.speak === 'partner') === mine);
+function paintCards() {
+  const any = prefs.partner === ANY, me = LANGS[prefs.me], partner = LANGS[prefs.partner];
+  for (const { el, mine } of cards) {
+    const from = mine ? me.name : any ? '何語でも' : partner.name, to = mine ? (any ? '訳なし' : partner.name) : me.name;
+    const [a, , b] = el.querySelector('.dir').children, say = el.querySelector('.say'), [w1, w2] = el.querySelector('.wait').children;
+    a.textContent = from; b.textContent = to;
+    el.querySelector('.dir').setAttribute('aria-label', `${from}から${to}。言語を変更する`);
+    say.hidden = mine && any;
+    say.setAttribute('aria-label', `${to}の訳を読み上げる`);
+    say.setAttribute('aria-pressed', says(mine));
+    el.querySelector('.cp').setAttribute('aria-label', `${from}の発言と訳をコピー`);
+    w1.textContent = mine && any ? `${from}の発言が、ここに出ます。` : any ? `ほかの言語の発言と、${to}の訳が、ここに出ます。` : `${from}で話すと、ここに${to}の訳が出ます。`;
+    w2.textContent = mine ? '' : partner?.hint || ''; w2.lang = htmlLang(prefs.partner);
+  }
+}
+for (const { el, mine, pick } of cards) {
+  el.querySelector('.dir').onclick = openLangs;
+  el.querySelector('.cp').onclick = () => copyText(transcript.segs.filter(pick));
+  el.querySelector('.say').onclick = () => {
+    const other = says(!mine), on = !says(mine);
+    if (on || other) set('speak', on && other ? 'both' : (on ? mine : !mine) ? 'partner' : 'me');
+    setVoice(on || other);
+  };
+}
 
 /* ---------- 読み上げ（端末の音声。開くたびにオフから始まる） ---------- */
 let voiceOn = false, speaking = 0;
@@ -269,15 +307,17 @@ function speakNew() {
     if (text && lang && voiceOn && wanted) speak(text, lang);
   }
 }
-$('voice').addEventListener('click', () => {
+function setVoice(on) {
   if (!window.speechSynthesis) return setMessage('この端末では読み上げを使えません。');
-  voiceOn = !voiceOn;
+  voiceOn = on;
   $('voice').setAttribute('aria-pressed', voiceOn);
-  if (!voiceOn) { hush(); return setMessage(''); }
+  hush(); paintCards();
+  if (!voiceOn) return setMessage('');
   speechSynthesis.speak(new SpeechSynthesisUtterance('')); // iPhoneでは操作直後に一度鳴らす必要がある
   const what = { partner: prefs.partner === ANY ? '' : `${LANGS[prefs.partner]?.name}の訳`, me: `${LANGS[prefs.me].name}の訳`, both: '両方の訳' }[prefs.speak];
   setMessage(what ? `${what}を読み上げます。読み上げ中は聞き取りを休みます。` : '相手の言語が決まっていないため、設定で「自分の言語」を選ぶと読み上げます。');
-});
+}
+$('voice').addEventListener('click', () => setVoice(!voiceOn));
 
 /* ---------- 言語の選択 ---------- */
 let draft = null; // 選んでいる途中の組み合わせ。閉じたときに一度だけ反映する
@@ -463,7 +503,7 @@ async function start() {
     s.ctx.resume();
     s.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
     if (session !== s) return release(s);
-    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261227g');
+    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261227h');
     if (session !== s) return release(s);
     s.node = new AudioWorkletNode(s.ctx, 'pcm', { numberOfOutputs: 1 });
     s.node.port.onmessage = ({ data }) => {
@@ -591,13 +631,13 @@ $('clear').addEventListener('click', () => {
   transcript.clear(); render();
   setMessage('画面を消去しました。', { label: '元に戻す', run: () => { transcript.segs = [...old, ...transcript.segs]; for (const p of panes) { p.rows.forEach((r) => r.remove()); p.rows.clear(); } setMessage(''); render(); } });
 });
-$('copy').addEventListener('click', async () => {
-  settings.close();
-  const text = transcript.segs.map((s) => `${s.speaker ? `${letter(seatOf(s))}: ` : ''}${(s.o + s.no).trim()}\n${(s.t + s.nt).trim()}`).join('\n\n');
+$('copy').addEventListener('click', () => { settings.close(); copyText(transcript.segs); });
+async function copyText(segs) {
+  const text = segs.map((s) => `${s.speaker ? `${letter(seatOf(s))}: ` : ''}${(s.o + s.no).trim()}\n${(s.t + s.nt).trim()}`).join('\n\n');
   if (!text) return setMessage('コピーする内容がまだありません。');
   try { await navigator.clipboard.writeText(text); setMessage('原文と訳文をコピーしました。'); }
   catch { setMessage('コピーできませんでした。'); }
-});
+}
 
 for (const d of [settings, $('langs'), $('person'), $('views')]) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
 

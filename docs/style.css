@@ -2,12 +2,12 @@
   color-scheme: light dark;
   --bg: #fff; --raised: #eef0f4; --ink: #14171c; --sub: #59606b; --line: #dde1e7;
   --me: #0b55b0; --partner: #8f2763; --go: #0b55b0; --go-ink: #fff; --stop: #c22f2f;
-  --size: 24px; --who-l: 48%;
+  --card: #f5f6f8; --size: 24px; --who-l: 48%;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #101216; --raised: #22262d; --ink: #f1f3f6; --sub: #a4acb8; --line: #2b3038;
-    --me: #9cc6ff; --partner: #f3a8d0; --go: #9cc6ff; --go-ink: #0a1a2e; --stop: #ff8078; --who-l: 80%;
+    --me: #9cc6ff; --partner: #f3a8d0; --go: #9cc6ff; --go-ink: #0a1a2e; --stop: #ff8078; --card: #1a1d23; --who-l: 80%;
   }
 }
 * { box-sizing: border-box; }
@@ -61,9 +61,9 @@ header { display: flex; justify-content: space-between; gap: 8px; padding: calc(
 .pending { opacity: .7; }
 .seg small { display: block; font-size: max(.55em, min(13px, .85em)); font-weight: 400; color: var(--sub); }
 .seg small:empty { display: none; }
-#log .plain .tr { display: none; }
-#log .plain .or { font-size: var(--size); color: var(--ink); }
-.no-source #log .seg:not(.plain) .or { display: none; }
+:is(#log, .card) .plain .tr { display: none; }
+:is(#log, .card) .plain .or { font-size: var(--size); color: var(--ink); }
+.no-source :is(#log, .card) .seg:not(.plain) .or { display: none; }
 #latest { position: absolute; left: 50%; translate: -50% 0; bottom: calc(150px + env(safe-area-inset-bottom)); background: var(--ink); color: var(--bg); font-weight: 600; }
 
 footer { border-top: 1px solid var(--line); padding: 8px 12px calc(8px + env(safe-area-inset-bottom)); }
@@ -108,6 +108,23 @@ footer { border-top: 1px solid var(--line); padding: 8px 12px calc(8px + env(saf
 .split .seg .tr, .split .seg.from-me .or, .no-source.split #log .seg.from-me:not(.plain) .or { grid-column: 1; }
 .split .seg.from-me .tr { grid-column: 2; }
 
+/* 言語別：話した言語ごとに枠を分ける。上が相手、下が自分 */
+#cards { flex: 1; min-height: 0; display: grid; grid-template-rows: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; padding: 0 10px 8px; }
+.card { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--card); border-radius: 14px; }
+.card-head { display: flex; align-items: center; margin: 0 6px 0 14px; border-bottom: 1px solid var(--line); }
+.card-head button { background: none; min-height: 46px; }
+.dir { display: flex; align-items: center; gap: 8px; padding: 0; margin-right: auto; font-size: 15px; font-weight: 600; min-width: 0; }
+.dir span:last-child { color: var(--me); }
+[data-side="me"] .dir span:last-child { color: var(--partner); }
+.dir svg { width: 16px; color: var(--sub); }
+.say, .cp { flex: none; width: 46px; padding: 0; display: grid; place-items: center; color: var(--sub); }
+.say svg, .cp svg { width: 21px; }
+.card-head .say[aria-pressed="true"] { color: var(--go-ink); background: var(--go); min-height: 36px; }
+.card .pane { padding: 4px 14px 12px; }
+.wait { display: grid; gap: 6px; color: var(--sub); font-size: 15px; padding-top: 10px; }
+.wait span:empty { display: none; }
+.to-latest { position: absolute; left: 50%; translate: -50% 0; bottom: 8px; min-height: 40px; background: var(--ink); color: var(--bg); font-size: 15px; font-weight: 600; }
+
 /* 横向きのスマートフォン：操作を右端に縦に並べ、文字の場所を広く取る */
 @media (orientation: landscape) and (max-height: 520px) {
   body {
@@ -117,6 +134,7 @@ footer { border-top: 1px solid var(--line); padding: 8px 12px calc(8px + env(saf
   header { grid-area: head; padding-block: 4px; }
   header button { min-height: 44px; }
   #log { grid-area: main; padding-bottom: 12px; }
+  #cards { grid-area: main; grid-template: minmax(0, 1fr) / minmax(0, 1fr) minmax(0, 1fr); }
   footer { display: contents; }
   #message { grid-area: note; padding: 6px 16px; border-top: 1px solid var(--line); }
   .dock, .face .dock { grid-area: dock; grid-template: 1fr auto 1fr / 96px; gap: 4px; padding: 6px 8px; border-left: 1px solid var(--line); }
