@@ -1,4 +1,4 @@
-import { Transcript } from './transcript.js?v=20261227b';
+import { Transcript } from './transcript.js?v=20261227c';
 
 const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 const CONFIG = {
@@ -10,6 +10,7 @@ const CONFIG = {
 };
 const SILENCE_LIMIT_MS = 10 * 60 * 1000; // 発話が10分なければ自動停止
 const SESSION_LIMIT_MS = 2 * 60 * 60 * 1000; // 切り忘れ対策
+const AWAY_LIMIT_MS = 30 * 60 * 1000;    // 画面を離れたまま続ける上限
 const MAX_BUFFER = 150;                  // 接続待ちの間にためる音声（約15秒）
 const MAX_RETRY = 4;
 
@@ -27,7 +28,7 @@ const LANGS = { // own: その言語での呼び名（相手に見せて選ん�
 };
 const ANY = 'any'; // 何語でも自分の言語に訳す（一方向）
 const SIZES = [17, 20, 24, 29, 35, 42];
-const prefs = { me: 'ja', partner: 'zh', view: 'list', who: 'on', source: 'on', pinyin: 'off', speak: 'partner', size: 24, terms: '' };
+const prefs = { me: 'ja', partner: 'zh', view: 'list', who: 'on', away: 'off', source: 'on', pinyin: 'off', speak: 'partner', size: 24, terms: '' };
 try {
   const old = JSON.parse(localStorage.getItem('prefs') || '{}');
   if (old.pair && !old.partner) old.partner = old.pair.split('-')[1]; // 以前の版の保存値
@@ -248,6 +249,7 @@ function reconnect() {
   const s = session;
   if (!s || s.stopping || !s.node) return;
   transcript.closeAll(); render();
+  if (s.paused) return; // 再開するときに新しい設定でつながる
   clearTimeout(s.timer);
   const old = s.ws;
   s.ws = null; s.ready = false; s.retry = 0;
@@ -336,7 +338,7 @@ function setButton(on) {
 }
 async function start() {
   if (!store.get()) return askPass(false);
-  const s = { buffer: [], ready: false, retry: 0, lastHeard: Date.now(), began: Date.now() };
+  const s = { buffer: [], ready: false, retry: 0, bytes: 0, lastHeard: Date.now(), began: Date.now() };
   session = s;
   setMessage(''); setStatus('準備中');
   setButton(true); setTime(0);
@@ -347,11 +349,12 @@ async function start() {
     s.ctx.resume();
     s.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
     if (session !== s) return release(s);
-    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261227b');
+    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261227c');
     if (session !== s) return release(s);
     s.node = new AudioWorkletNode(s.ctx, 'pcm', { numberOfOutputs: 1 });
     s.node.port.onmessage = ({ data }) => {
-      if (s.stopping) return;
+      s.bytes += data.byteLength;
+      if (s.stopping || s.paused) return;
       const pcm = new Int16Array(data);
       let peak = 0;
       for (const v of pcm) peak = Math.max(peak, Math.abs(v));
@@ -362,7 +365,9 @@ async function start() {
     };
     s.ctx.createMediaStreamSource(s.stream).connect(s.node);
     s.node.connect(s.ctx.destination); // 出力は無音。処理を動かし続けるために必要
-    s.stream.getAudioTracks()[0].onended = () => { if (session === s) stop('マイクが切れました。丸いボタンを押すと再開します。'); };
+    s.track = s.stream.getAudioTracks()[0];
+    s.track.onmute = s.track.onunmute = s.ctx.onstatechange = () => checkMic(s);
+    s.track.onended = () => { if (session === s) stop('マイクが切れました。丸いボタンを押すと再開します。'); };
   } catch (e) {
     console.error(e);
     if (session !== s) return release(s);
@@ -373,10 +378,45 @@ async function start() {
   s.watch = setInterval(() => {
     setTime(Date.now() - s.began);
     if (Date.now() - s.began > SESSION_LIMIT_MS) return stop('2時間たったので停止しました。続ける場合は丸いボタンを押してください。');
+    if (document.hidden && s.away && Date.now() - s.away.at > AWAY_LIMIT_MS) return stop('画面を離れて30分たったので停止しました。');
     if (Date.now() - s.lastHeard > SILENCE_LIMIT_MS) stop('10分間発話がなかったので停止しました。');
   }, 500);
   keepAwake();
   connect(s);
+}
+
+// 端末がマイクを止めている間（通話など）は送信も休み、戻ったら同じ会話の続きから再開する
+function checkMic(s) {
+  if (session !== s || s.stopping) return;
+  const ok = !s.track.muted && s.ctx.state === 'running';
+  if (!ok && !s.paused) {
+    s.paused = true;
+    if (s.away) s.away.cut = true;
+    clearTimeout(s.timer);
+    const old = s.ws;
+    s.ws = null; s.ready = false; s.buffer = [];
+    old?.close();
+    transcript.closeAll(); render(); setLevel(0);
+    setStatus('マイク休止中');
+  } else if (ok && s.paused) {
+    s.paused = false; s.retry = 0; s.lastHeard = Date.now();
+    setStatus('再開中');
+    connect(s);
+  }
+}
+function leave(s) { s.away = { at: Date.now(), bytes: s.bytes, cut: !!s.paused }; }
+async function comeBack(s) {
+  const { away } = s;
+  if (!away) return;
+  const ms = Date.now() - away.at, before = s.bytes;
+  s.ctx?.resume().catch(() => {});
+  await new Promise((r) => setTimeout(r, 1500));
+  if (session !== s || s.stopping || s.away !== away || document.hidden) return;
+  s.away = null;
+  if (s.node && s.bytes === before || s.paused) return stop('離れている間に、端末がマイクを止めました。丸いボタンを押すと再開します。');
+  const heard = (before - away.bytes) / 32000 * 1000; // 16kHz・16bit
+  if (away.cut || ms - heard > Math.max(3000, ms * .1)) return setMessage('離れている間、端末がマイクを止めていました。その間の会話は入っていません。今は再開しています。');
+  if (ms > 5000) setMessage(`離れていた${ms < 60000 ? `${Math.round(ms / 1000)}秒` : `約${Math.round(ms / 60000)}分`}の間も聞き取りを続けました。`);
 }
 
 function release(s) {
@@ -417,9 +457,10 @@ async function keepAwake() {
 
 document.addEventListener('visibilitychange', () => {
   if (!session) return;
-  // iPhoneは裏に回るとマイクが止まる。課金だけ続かないように切る
-  if (document.hidden && navigator.maxTouchPoints > 0) stop('画面を離れたので停止しました。丸いボタンを押すと再開します。');
-  else if (!document.hidden) keepAwake();
+  if (!document.hidden) { keepAwake(); comeBack(session); return; }
+  if (navigator.maxTouchPoints === 0) return; // パソコンでは止めない
+  if (prefs.away === 'on') return leave(session);
+  stop('画面を離れたので停止しました。丸いボタンを押すと再開します。', { label: '次から続ける', run: () => { set('away', 'on'); setMessage('次からは、画面を離れても聞き取りを続けます。設定で戻せます。'); } });
 });
 
 toggle.addEventListener('click', () => (session ? stop() : start()));
