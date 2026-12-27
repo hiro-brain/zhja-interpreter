@@ -60,3 +60,5 @@ select, input, textarea { font: inherit; font-size: 16px; color: inherit; backgr
 textarea, input { width: 100%; }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 dialog button[type="submit"] { background: var(--fg); color: var(--bg); font-weight: 600; }
+.note { font-size: 14px; line-height: 1.6; color: var(--sub); }
+#gateError { font-size: 15px; }

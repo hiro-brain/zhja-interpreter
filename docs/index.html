@@ -2,16 +2,19 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src wss://stt-rt.soniox.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>中日通訳</title>
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="中日通訳">
 <meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="theme-color" content="#1c1c1e">
-<link rel="manifest" href="/manifest.webmanifest">
-<link rel="apple-touch-icon" href="/icon.png">
-<link rel="icon" href="/icon.png">
-<link rel="stylesheet" href="/style.css">
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" href="./icon.png">
+<link rel="icon" href="./icon.png">
+<link rel="stylesheet" href="./style.css">
 </head>
 <body>
 <header>
@@ -48,17 +51,19 @@
     <label class="tall">人名・専門用語（1行に1つ。次の開始から有効）
       <textarea id="terms" rows="4"></textarea></label>
     <div class="row"><button id="copy" type="button">全文をコピー</button><button id="clear" type="button">画面を消去</button></div>
+    <button id="changeKey" type="button">APIキーを変更</button>
     <button type="submit" class="main">閉じる</button>
   </form>
 </dialog>
 <dialog id="gate">
   <form method="dialog">
-    <label for="pass">合言葉</label>
-    <p id="gateError" role="alert" hidden>合言葉が違います。もう一度入力してください。</p>
-    <input id="pass" type="password" autocomplete="current-password" required>
+    <label for="pass">SonioxのAPIキー</label>
+    <p id="gateError" role="alert" hidden>このキーは使えませんでした。もう一度貼り付けてください。</p>
+    <input id="pass" type="password" autocomplete="off" autocapitalize="off" spellcheck="false">
+    <p class="note">キーはこの端末だけに保存し、Sonioxとの接続にだけ使います。</p>
     <button type="submit">保存する</button>
   </form>
 </dialog>
-<script type="module" src="/app.js"></script>
+<script type="module" src="./app.js"></script>
 </body>
 </html>

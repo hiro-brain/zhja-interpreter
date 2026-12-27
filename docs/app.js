@@ -11,6 +11,7 @@ const CONFIG = {
   translation: { type: 'two_way', language_a: 'ja', language_b: 'zh' },
 };
 const SILENCE_LIMIT_MS = 10 * 60 * 1000; // 発話が10分なければ自動停止
+const SESSION_LIMIT_MS = 2 * 60 * 60 * 1000; // 切り忘れ対策
 const MAX_BUFFER = 150;                  // 接続待ちの間にためる音声（約15秒）
 const MAX_RETRY = 4;
 
@@ -134,10 +135,10 @@ for (const l of ['zh', 'ja']) {
   });
 }
 
-/* ---------- 合言葉 ---------- */
+/* ---------- APIキー ---------- */
 const store = {
-  get() { try { return localStorage.getItem('pass') || ''; } catch { return this.v || ''; } },
-  set(v) { this.v = v; try { localStorage.setItem('pass', v); } catch {} },
+  get() { try { return localStorage.getItem('sonioxKey') || ''; } catch { return this.v || ''; } },
+  set(v) { this.v = v; try { localStorage.setItem('sonioxKey', v); } catch {} },
 };
 function askPass(wrong) {
   $('gateError').hidden = !wrong;
@@ -146,68 +147,48 @@ function askPass(wrong) {
 }
 gate.addEventListener('close', () => {
   const v = $('pass').value.trim();
+  if (v && !/^[\w.~+-]+$/.test(v)) return askPass(true); // 余分な文字が混ざった貼り付け
   if (v) { store.set(v); setMessage('保存しました。再生ボタンを押してください。'); }
 });
 
 /* ---------- 接続 ---------- */
-class Stop extends Error { constructor(msg, pass) { super(msg); this.pass = pass; } }
-
-async function getKey() {
-  const r = await fetch('/api/token', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ passcode: store.get() }),
-  });
-  if (r.ok) return (await r.json()).key;
-  const e = await r.json().catch(() => ({}));
-  if (e.error === 'wrong_passcode') throw new Stop('', true);
-  if (e.error === 'not_configured') throw new Stop('サーバーの設定が未完了です。Vercelの環境変数 SONIOX_API_KEY と APP_PASSCODE（12文字以上）を確認し、再デプロイしてください。');
-  if (e.error === 'soniox_error' && e.status < 500) throw new Stop(`Sonioxがキーの発行を断りました（${e.status}）。APIキーの権限と支払い設定を確認してください。`);
-  throw new Error('token');
-}
-
-async function connect(s) {
-  try {
-    const key = await getKey();
-    if (session !== s || s.stopping) return;
-    const ws = new WebSocket(WS_URL, ['soniox-api-key', key]);
-    s.ws = ws;
-    ws.onopen = () => {
-      const terms = prefs.terms.split('\n').map((t) => t.trim()).filter(Boolean).slice(0, 200);
-      ws.send(JSON.stringify(terms.length ? { ...CONFIG, context: { terms } } : CONFIG));
-      for (const b of s.buffer) ws.send(b);
-      s.buffer = [];
-      s.ready = true;
-      if (!s.stopping) setStatus('聞き取り中');
-    };
-    ws.onmessage = (ev) => {
-      const m = JSON.parse(ev.data);
-      if (m.error_code) {
-        console.error('soniox', m.error_code, m.error_type, m.error_message);
-        s.fatal = fatalMessage(m);
-        return;
-      }
-      if (m.tokens?.length) { s.lastHeard = Date.now(); s.retry = 0; transcript.apply(m.tokens); render(); speakNew(); }
-      if (m.finished) ws.close();
-    };
-    ws.onclose = () => {
-      if (s.ws !== ws) return;
-      s.ready = false; s.ws = null;
-      transcript.closeAll(); render();
-      if (s.stopping) return s.finish?.();
-      if (session !== s) return;
-      if (s.fatal) return stop(s.fatal);
-      retry(s);
-    };
-  } catch (e) {
-    if (session !== s || s.stopping) return;
-    if (e instanceof Stop) { stop(e.message); if (e.pass) askPass(true); return; }
+function connect(s) {
+  const ws = new WebSocket(WS_URL, ['soniox-api-key', store.get()]);
+  s.ws = ws;
+  ws.onopen = () => {
+    const terms = prefs.terms.split('\n').map((t) => t.trim()).filter(Boolean).slice(0, 200);
+    ws.send(JSON.stringify(terms.length ? { ...CONFIG, context: { terms } } : CONFIG));
+    for (const b of s.buffer) ws.send(b);
+    s.buffer = [];
+    s.ready = true;
+    if (!s.stopping) setStatus('聞き取り中');
+  };
+  ws.onmessage = (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.error_code) {
+      console.error('soniox', m.error_code, m.error_type, m.error_message);
+      s.badKey = m.error_code === 401;
+      s.fatal = fatalMessage(m);
+      return;
+    }
+    if (m.tokens?.length) { s.lastHeard = Date.now(); s.retry = 0; transcript.apply(m.tokens); render(); speakNew(); }
+    if (m.finished) ws.close();
+  };
+  ws.onclose = () => {
+    if (s.ws !== ws) return;
+    s.ready = false; s.ws = null;
+    transcript.closeAll(); render();
+    if (s.stopping) return s.finish?.();
+    if (session !== s) return;
+    if (s.badKey) { stop(); return askPass(true); }
+    if (s.fatal) return stop(s.fatal);
     retry(s);
-  }
+  };
 }
 function fatalMessage(m) {
-  if (m.error_type === 'temp_api_key_session_expired' || m.error_code === 413) return '2時間たったので停止しました。続ける場合は再生ボタンを押してください。';
+  if (m.error_code === 413) return '接続時間の上限に達したので停止しました。続ける場合は再生ボタンを押してください。';
   if (m.error_code === 402) return 'Sonioxの残高か支払い設定を確認してください。';
-  if ([400, 401, 403].includes(m.error_code)) return `Sonioxに接続を断られました（${m.error_code}: ${m.error_message || m.error_type || ''}）。`;
+  if ([400, 403].includes(m.error_code)) return `Sonioxに接続を断られました（${m.error_code}: ${m.error_message || m.error_type || ''}）。`;
   return null; // 一時的なエラーは再接続する
 }
 function retry(s) {
@@ -234,7 +215,7 @@ async function start() {
     s.ctx.resume();
     s.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
     if (session !== s) return release(s);
-    await s.ctx.audioWorklet.addModule('/worklet.js');
+    await s.ctx.audioWorklet.addModule('./worklet.js');
     if (session !== s) return release(s);
     s.node = new AudioWorkletNode(s.ctx, 'pcm', { numberOfOutputs: 1 });
     s.node.port.onmessage = ({ data }) => {
@@ -259,6 +240,7 @@ async function start() {
   }
   s.watch = setInterval(() => {
     setTime(Date.now() - s.began);
+    if (Date.now() - s.began > SESSION_LIMIT_MS) return stop('2時間たったので停止しました。続ける場合は再生ボタンを押してください。');
     if (Date.now() - s.lastHeard > SILENCE_LIMIT_MS) stop('10分間発話がなかったので停止しました。');
   }, 500);
   keepAwake();
@@ -309,6 +291,7 @@ document.addEventListener('visibilitychange', () => {
 });
 
 toggle.addEventListener('click', () => (session ? stop() : start()));
+$('changeKey').addEventListener('click', () => { settings.close(); askPass(false); });
 $('open').addEventListener('click', () => settings.showModal());
 $('clear').addEventListener('click', () => { transcript.clear(); render(); });
 $('copy').addEventListener('click', async () => {
