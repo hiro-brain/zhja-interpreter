@@ -1,0 +1,5 @@
+{
+  "name": "中日通訳", "short_name": "中日通訳", "start_url": "/", "display": "standalone",
+  "background_color": "#f6f5f1", "theme_color": "#f6f5f1",
+  "icons": [{ "src": "/icon.png", "sizes": "512x512", "type": "image/png" }]
+}

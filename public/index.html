@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>中日通訳</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="中日通訳">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#f6f5f1" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#161714" media="(prefers-color-scheme: dark)">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header>
+  <p id="status" role="status">停止中</p>
+  <div class="tools">
+    <button id="copy" type="button">コピー</button>
+    <button id="clear" type="button">消去</button>
+  </div>
+</header>
+<main id="log" aria-live="off">
+  <p id="empty">下のボタンを押して、日本語か中国語で話してください。<br><span lang="zh-Hans">请按下面的按钮，然后说中文或日语。</span></p>
+</main>
+<footer>
+  <p id="message" role="alert" hidden></p>
+  <button id="toggle" type="button">開始</button>
+</footer>
+<dialog id="gate">
+  <form method="dialog">
+    <label for="pass">合言葉</label>
+    <p id="gateError" role="alert" hidden>合言葉が違います。もう一度入力してください。</p>
+    <input id="pass" type="password" autocomplete="current-password" required>
+    <button type="submit">保存する</button>
+  </form>
+</dialog>
+<script type="module" src="/app.js"></script>
+</body>
+</html>
