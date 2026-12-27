@@ -81,11 +81,17 @@ dialog::backdrop { background: rgb(0 0 0 / .5); }
 .sheet { width: 100%; max-width: 560px; margin: auto auto 0; max-height: 88dvh; overflow-y: auto; border-radius: 18px 18px 0 0; }
 dialog form { display: grid; gap: 14px; }
 .sheet h2 { margin-bottom: 12px; }
-#langList { display: grid; gap: 8px; margin-bottom: 14px; }
-#langList button { display: grid; text-align: left; padding: 10px 16px; min-height: 64px; line-height: 1.4; border: 2px solid transparent; }
-#langList button[aria-pressed="true"] { border-color: var(--me); }
-#langList strong { font-size: 18px; }
-#langList span { font-size: 15px; color: var(--sub); }
+.cols { display: grid; grid-template-columns: 1fr 48px 1fr; align-items: center; margin-bottom: 14px; row-gap: 8px; }
+h3 { margin: 0; font-size: 15px; font-weight: 600; text-align: center; }
+#swap { padding: 0; display: grid; place-items: center; }
+.langs { display: grid; gap: 6px; align-self: start; }
+#meList { grid-column: 1; margin-right: -20px; }
+#partnerList { grid-column: 3; margin-left: -20px; }
+.langs button { display: grid; text-align: left; align-content: center; padding: 6px 14px; min-height: 58px; line-height: 1.35; border: 2px solid transparent; }
+.langs button[aria-pressed="true"] { border-color: var(--me); }
+#partnerList button[aria-pressed="true"] { border-color: var(--partner); }
+.langs strong { font-size: 17px; }
+.langs span { font-size: 14px; color: var(--sub); }
 fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 legend, .tall { font-size: 15px; padding: 0; margin-bottom: 6px; }
 .tall { display: grid; gap: 6px; margin: 0; }

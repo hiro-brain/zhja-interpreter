@@ -20,20 +20,22 @@ let session = null;
 
 /* ---------- 設定 ---------- */
 const LANGS = { // own: その言語での呼び名（相手に見せて選んでもらえる）
-  ja: { name: '日本語', voice: 'ja-JP', html: 'ja' },
+  ja: { name: '日本語', own: '日本語', voice: 'ja-JP', html: 'ja' },
   zh: { name: '中国語', own: '中文', voice: 'zh-CN', html: 'zh-Hans', hint: '请按下面的圆形按钮，然后开始说话。' },
   en: { name: '英語', own: 'English', voice: 'en-US', html: 'en', hint: 'Press the round button below and start speaking.' },
   ko: { name: '韓国語', own: '한국어', voice: 'ko-KR', html: 'ko', hint: '아래의 둥근 버튼을 누르고 말씀하세요.' },
 };
-const ANY = 'any'; // 何語でも日本語に訳す（一方向）
+const ANY = 'any'; // 何語でも自分の言語に訳す（一方向）
 const SIZES = [17, 20, 24, 29, 35, 42];
-const prefs = { partner: 'zh', view: 'list', source: 'on', pinyin: 'off', speak: 'partner', size: 24, terms: '' };
+const prefs = { me: 'ja', partner: 'zh', view: 'list', source: 'on', pinyin: 'off', speak: 'partner', size: 24, terms: '' };
 try {
   const old = JSON.parse(localStorage.getItem('prefs') || '{}');
   if (old.pair && !old.partner) old.partner = old.pair.split('-')[1]; // 以前の版の保存値
   for (const k of Object.keys(prefs)) if (old[k] != null) prefs[k] = old[k];
 } catch {}
-if (prefs.partner !== ANY && !LANGS[prefs.partner]) prefs.partner = 'zh';
+if (!LANGS[prefs.me]) prefs.me = 'ja';
+if (prefs.partner !== ANY && (!LANGS[prefs.partner] || prefs.partner === prefs.me)) prefs.partner = prefs.me === 'zh' ? 'ja' : 'zh';
+if (prefs.speak === 'ja') prefs.speak = 'me'; // 以前の版の保存値
 if (!SIZES.includes(prefs.size)) prefs.size = SIZES.find((n) => n >= Number(prefs.size)) || 24;
 if (prefs.partner === ANY) prefs.view = 'list';
 
@@ -44,11 +46,11 @@ function set(k, v) {
   applyPrefs();
 }
 async function applyPrefs() {
-  const { partner } = prefs, face = prefs.view === 'face';
+  const { me, partner } = prefs, face = prefs.view === 'face';
   document.body.classList.toggle('face', face);
   document.body.classList.toggle('no-source', prefs.source === 'off');
   document.body.style.setProperty('--size', `${prefs.size}px`);
-  $('langLabel').textContent = partner === ANY ? '何語でも → 日本語' : `日本語 ⇄ ${LANGS[partner].name}`;
+  $('langLabel').textContent = partner === ANY ? `何語でも → ${LANGS[me].name}` : `${LANGS[me].name} ⇄ ${LANGS[partner].name}`;
   $('hint').textContent = LANGS[partner]?.hint || '';
   $('hint').lang = htmlLang(partner);
   $('paneTop').hidden = $('paneBottom').hidden = !face;
@@ -73,10 +75,10 @@ for (const [id, d] of [['smaller', -1], ['larger', 1]]) {
 
 /* ---------- 表示 ---------- */
 const htmlLang = (l) => LANGS[l]?.html || (l === ANY || !l ? 'ja' : l);
-// 訳文の言語。発言が出た時点の相手で決め、あとで言語を変えても変わらない
+// 訳文の言語。発言が出た時点の設定で決め、あとで言語を変えても変わらない
 function target(s) {
-  s.partner ??= prefs.partner;
-  return s.lang === 'ja' ? (s.partner === ANY ? '' : s.partner) : 'ja';
+  s.me ??= prefs.me; s.partner ??= prefs.partner;
+  return s.lang === s.me ? (s.partner === ANY ? '' : s.partner) : s.me;
 }
 
 function setStatus(s) { $('status').textContent = s; }
@@ -130,7 +132,7 @@ class Pane {
       r.key = key;
       const own = reader && s.lang === reader;
       const plain = !s.t && !s.nt && (!to || s.closed); // 訳のない発言は原文を大きく出す
-      r.className = `seg ${to === 'ja' || !to ? 'to-me' : 'to-partner'}${now ? ' now' : ''}${own ? ' own' : ''}${plain ? ' plain' : ''}`;
+      r.className = `seg ${to === s.me || !to ? 'to-me' : 'to-partner'}${now ? ' now' : ''}${own ? ' own' : ''}${plain ? ' plain' : ''}`;
       if (reader) {
         if (own || plain) fill(r.children[0], s.lang, s.o, s.no); else fill(r.children[0], to, s.t, s.nt);
       } else {
@@ -142,7 +144,7 @@ class Pane {
   }
 }
 const mainPane = new Pane($('log'));
-const panes = [mainPane, new Pane($('paneTop'), () => prefs.partner), new Pane($('paneBottom'), () => 'ja')];
+const panes = [mainPane, new Pane($('paneTop'), () => prefs.partner), new Pane($('paneBottom'), () => prefs.me)];
 function render() {
   $('empty').hidden = transcript.segs.length > 0;
   for (const p of panes) p.render();
@@ -176,7 +178,7 @@ function speakNew() {
     if (!cut) continue;
     s.spoken = from + cut;
     const text = rest.slice(0, cut).trim(), lang = target(s);
-    const wanted = prefs.speak === 'both' || (prefs.speak === 'ja') === (lang === 'ja');
+    const wanted = prefs.speak === 'both' || (prefs.speak === 'me') === (lang === s.me);
     if (text && lang && voiceOn && wanted) speak(text, lang);
   }
 }
@@ -186,33 +188,53 @@ $('voice').addEventListener('click', () => {
   $('voice').setAttribute('aria-pressed', voiceOn);
   if (!voiceOn) { hush(); return setMessage(''); }
   speechSynthesis.speak(new SpeechSynthesisUtterance('')); // iPhoneでは操作直後に一度鳴らす必要がある
-  const what = { partner: prefs.partner === ANY ? '' : `${LANGS[prefs.partner]?.name}の訳`, ja: '日本語の訳', both: '両方の訳' }[prefs.speak];
-  setMessage(what ? `${what}を読み上げます。読み上げ中は聞き取りを休みます。` : '相手の言語が決まっていないため、設定で「日本語」を選ぶと読み上げます。');
+  const what = { partner: prefs.partner === ANY ? '' : `${LANGS[prefs.partner]?.name}の訳`, me: `${LANGS[prefs.me].name}の訳`, both: '両方の訳' }[prefs.speak];
+  setMessage(what ? `${what}を読み上げます。読み上げ中は聞き取りを休みます。` : '相手の言語が決まっていないため、設定で「自分の言語」を選ぶと読み上げます。');
 });
 
-/* ---------- 相手の言語 ---------- */
+/* ---------- 言語の選択 ---------- */
+let draft = null; // 選んでいる途中の組み合わせ。閉じたときに一度だけ反映する
 function openLangs() {
-  $('langList').replaceChildren(...['zh', 'en', 'ko', ANY].map((l) => {
-    const b = document.createElement('button');
-    b.type = 'button'; b.dataset.lang = l;
-    b.setAttribute('aria-pressed', prefs.partner === l);
-    const main = document.createElement('strong'), sub = document.createElement('span');
-    main.textContent = l === ANY ? '何語でも' : LANGS[l].name;
-    sub.textContent = l === ANY ? '日本語に訳すだけ。相手への訳は出ません' : LANGS[l].own;
-    sub.lang = htmlLang(l);
-    b.append(main, sub);
-    b.onclick = () => { $('langs').close(); if (l !== prefs.partner) switchPartner(l); };
-    return b;
-  }));
+  draft = { me: prefs.me, partner: prefs.partner };
+  paintLangs();
   $('langs').showModal();
 }
+function choose(side, l) {
+  const opposite = side === 'me' ? 'partner' : 'me';
+  if (draft[opposite] === l) draft[opposite] = draft[side]; // 同じ言語を選んだら入れ替える
+  draft[side] = l;
+  if (draft.me === ANY) draft.me = l === 'ja' ? 'zh' : 'ja';
+  paintLangs();
+}
+function paintLangs() {
+  for (const side of ['me', 'partner']) {
+    $(`${side}List`).replaceChildren(...[...Object.keys(LANGS), ...(side === 'partner' ? [ANY] : [])].map((l) => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.dataset.lang = l;
+      b.setAttribute('aria-pressed', draft[side] === l);
+      const main = document.createElement('strong'), sub = document.createElement('span');
+      main.textContent = l === ANY ? '何語でも' : LANGS[l].name;
+      sub.textContent = l === ANY ? '自分向けの訳だけ' : LANGS[l].own;
+      sub.lang = htmlLang(l);
+      b.append(main, sub);
+      b.onclick = () => choose(side, l);
+      return b;
+    }));
+  }
+  $('swap').disabled = draft.partner === ANY;
+}
+$('swap').addEventListener('click', () => { [draft.me, draft.partner] = [draft.partner, draft.me]; paintLangs(); });
+$('langs').addEventListener('close', () => {
+  if (draft.me !== prefs.me || draft.partner !== prefs.partner) switchLangs(draft);
+});
 $('langOpen').addEventListener('click', openLangs);
 // 聞き取り中なら、マイクは止めずに新しい言語でつなぎ直す
-function switchPartner(l) {
+function switchLangs({ me, partner }) {
   hush();
   transcript.closeAll(); render(); // それまでの発言は元の言語のまま残す
-  if (l === ANY) prefs.view = 'list';
-  set('partner', l);
+  if (partner === ANY) prefs.view = 'list';
+  prefs.me = me;
+  set('partner', partner);
   setMessage('');
   const s = session;
   if (!s || s.stopping || !s.node) return;
@@ -250,8 +272,8 @@ function connect(s) {
     ws.send(JSON.stringify({
       ...CONFIG,
       ...(prefs.partner === ANY
-        ? { language_hints: Object.keys(LANGS), translation: { type: 'one_way', target_language: 'ja' } }
-        : { language_hints: ['ja', prefs.partner], translation: { type: 'two_way', language_a: 'ja', language_b: prefs.partner } }),
+        ? { language_hints: Object.keys(LANGS), translation: { type: 'one_way', target_language: prefs.me } }
+        : { language_hints: [prefs.me, prefs.partner], translation: { type: 'two_way', language_a: prefs.me, language_b: prefs.partner } }),
       ...(terms.length && { context: { terms } }),
     }));
     for (const b of s.buffer) ws.send(b);
