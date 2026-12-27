@@ -7,10 +7,12 @@
 <meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>中日通訳</title>
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="中日通訳">
-<meta name="apple-mobile-web-app-status-bar-style" content="black">
-<meta name="theme-color" content="#1c1c1e">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#101216" media="(prefers-color-scheme: dark)">
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
 <link rel="icon" href="./icon.png">
@@ -18,39 +20,43 @@
 </head>
 <body>
 <header>
-  <div class="bar">
-    <button id="toggle" type="button" aria-label="開始"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="toggleIcon" d="M7 4l13 8-13 8z"/></svg></button>
-    <div class="state">
-      <p id="time">00:00:00</p>
-      <p id="status" role="status">停止中</p>
-    </div>
-    <div id="meter" aria-hidden="true"></div>
-  </div>
-  <div class="bar tools">
-    <select id="pair" aria-label="言語の組み合わせ"><option value="ja-zh">日本語 ⇄ 中国語</option><option value="ja-en">日本語 ⇄ 英語</option><option value="ja-ko">日本語 ⇄ 韓国語</option></select>
-    <button id="voice-a" type="button" aria-pressed="false">🔊 ja</button>
-    <button id="voice-b" type="button" aria-pressed="false">🔊 zh</button>
-    <button id="open" type="button">設定</button>
-  </div>
+  <button id="langOpen" type="button" aria-haspopup="dialog"><span id="langLabel"></span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
+  <button id="open" type="button" aria-haspopup="dialog">設定</button>
 </header>
-<p id="message" role="alert" hidden></p>
-<main id="log">
-  <p id="empty">左上の再生ボタンを押して話してください。話している途中から訳が出ます。<br><span id="hint"></span></p>
+<section id="paneTop" class="pane" hidden></section>
+<main id="log" class="pane">
+  <div id="empty"><p>下の丸いボタンを押して話してください。話している途中から訳が出ます。</p><p id="hint"></p></div>
 </main>
 <button id="latest" type="button" hidden>最新へ</button>
-<dialog id="settings">
+<footer>
+  <div id="message" role="alert" hidden><span></span><button type="button"></button></div>
+  <div class="dock">
+    <button id="face" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M12 9V3m-3 3l3-3 3 3M12 15v6m-3-3l3 3 3-3"/></svg>対面</button>
+    <div class="center">
+      <button id="toggle" type="button" aria-label="開始"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="mic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></g><rect class="sq" x="7" y="7" width="10" height="10" rx="1.5"/></svg></button>
+      <p><span id="status" role="status">停止中</span> <span id="time" hidden>0:00</span></p>
+    </div>
+    <button id="voice" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.500 9.5zM15.500 9a4 4 0 010 6M18 6.500a8 8 0 010 11"/></svg>読み上げ</button>
+  </div>
+</footer>
+<section id="paneBottom" class="pane" hidden></section>
+
+<dialog id="langs" class="sheet" aria-labelledby="langsTitle">
+  <h2 id="langsTitle">相手の言語</h2>
+  <div id="langList"></div>
+  <form method="dialog"><button type="submit">閉じる</button></form>
+</dialog>
+
+<dialog id="settings" class="sheet" aria-labelledby="setTitle">
+  <h2 id="setTitle">設定</h2>
   <form method="dialog">
-    <label>表示
-      <select id="mode"><option value="both">原文と訳文</option><option value="tr">訳文だけ</option><option value="or">原文だけ</option></select></label>
-    <label>並べ方
-      <select id="layout"><option value="single">上下</option><option value="dual">左右</option></select></label>
-    <label>文字の大きさ
-      <select id="size"><option value="18">小</option><option value="23">中</option><option value="30">大</option><option value="40">特大</option></select></label>
-    <label>中国語のピンイン
-      <select id="pinyin"><option value="off">表示しない</option><option value="on">表示する</option></select></label>
+    <fieldset><legend>文字の大きさ</legend><div class="size"><button id="smaller" type="button" aria-label="文字を小さく">A−</button><output id="sample">你好 こんにちは</output><button id="larger" type="button" aria-label="文字を大きく">A+</button></div></fieldset>
+    <fieldset><legend>原文</legend><div class="seg-ctl"><label><input type="radio" name="source" value="on"><span>表示する</span></label><label><input type="radio" name="source" value="off"><span>訳だけ</span></label></div></fieldset>
+    <fieldset><legend>中国語のピンイン</legend><div class="seg-ctl"><label><input type="radio" name="pinyin" value="on"><span>表示する</span></label><label><input type="radio" name="pinyin" value="off"><span>なし</span></label></div></fieldset>
+    <fieldset><legend>読み上げボタンで読む訳</legend><div class="seg-ctl"><label><input type="radio" name="speak" value="partner"><span>相手の言語</span></label><label><input type="radio" name="speak" value="ja"><span>日本語</span></label><label><input type="radio" name="speak" value="both"><span>両方</span></label></div></fieldset>
     <label class="tall">人名・専門用語（1行に1つ。次の開始から有効）
-      <textarea id="terms" rows="4"></textarea></label>
-    <div class="row"><button id="copy" type="button">全文をコピー</button><button id="clear" type="button">画面を消去</button></div>
+      <textarea id="terms" rows="3"></textarea></label>
+    <div class="two"><button id="copy" type="button">全文をコピー</button><button id="clear" type="button">画面を消去</button></div>
     <button id="changeKey" type="button">APIキーを変更</button>
     <button type="submit" class="main">閉じる</button>
   </form>
