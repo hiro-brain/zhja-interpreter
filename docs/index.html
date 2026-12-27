@@ -27,15 +27,15 @@
     <div id="meter" aria-hidden="true"></div>
   </div>
   <div class="bar tools">
-    <span class="pair">zh ⇄ ja</span>
-    <button id="voice-zh" type="button" aria-pressed="false" aria-label="中国語の訳を読み上げる">🔊 zh</button>
-    <button id="voice-ja" type="button" aria-pressed="false" aria-label="日本語の訳を読み上げる">🔊 ja</button>
+    <select id="pair" aria-label="言語の組み合わせ"><option value="ja-zh">日本語 ⇄ 中国語</option><option value="ja-en">日本語 ⇄ 英語</option><option value="ja-ko">日本語 ⇄ 韓国語</option></select>
+    <button id="voice-a" type="button" aria-pressed="false">🔊 ja</button>
+    <button id="voice-b" type="button" aria-pressed="false">🔊 zh</button>
     <button id="open" type="button">設定</button>
   </div>
 </header>
 <p id="message" role="alert" hidden></p>
 <main id="log">
-  <p id="empty">左上の再生ボタンを押して話してください。話している途中から訳が出ます。<br><span lang="zh-Hans">请按左上角的播放键，然后开始说话。</span></p>
+  <p id="empty">左上の再生ボタンを押して話してください。話している途中から訳が出ます。<br><span id="hint"></span></p>
 </main>
 <button id="latest" type="button" hidden>最新へ</button>
 <dialog id="settings">

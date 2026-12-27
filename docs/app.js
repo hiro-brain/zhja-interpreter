@@ -4,11 +4,9 @@ const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 const CONFIG = {
   model: 'stt-rt-v6',
   audio_format: 'pcm_s16le', sample_rate: 16000, num_channels: 1,
-  language_hints: ['ja', 'zh'],
   enable_language_identification: true,
   enable_endpoint_detection: true,
   max_endpoint_delay_ms: 1000, // 発言の区切りを早めに確定させる
-  translation: { type: 'two_way', language_a: 'ja', language_b: 'zh' },
 };
 const SILENCE_LIMIT_MS = 10 * 60 * 1000; // 発話が10分なければ自動停止
 const SESSION_LIMIT_MS = 2 * 60 * 60 * 1000; // 切り忘れ対策
@@ -22,10 +20,20 @@ const rows = new Map();
 let session = null;
 
 /* ---------- 設定 ---------- */
-const prefs = { mode: 'both', layout: 'single', size: '23', pinyin: 'off', terms: '' };
+const LANGS = { // 読み上げの言語、フォント用の言語、案内文
+  ja: { name: '日本語', voice: 'ja-JP', html: 'ja' },
+  zh: { name: '中国語', voice: 'zh-CN', html: 'zh-Hans', hint: '请按左上角的播放键，然后开始说话。' },
+  en: { name: '英語', voice: 'en-US', html: 'en', hint: 'Press the play button at the top left and start speaking.' },
+  ko: { name: '韓国語', voice: 'ko-KR', html: 'ko', hint: '왼쪽 위의 재생 버튼을 누르고 말씀하세요.' },
+};
+const prefs = { pair: 'ja-zh', mode: 'both', layout: 'single', size: '23', pinyin: 'off', terms: '' };
 try { Object.assign(prefs, JSON.parse(localStorage.getItem('prefs') || '{}')); } catch {}
+let pair = ['ja', 'zh'];
 let toPinyin = null;
 async function applyPrefs() {
+  if (!$('pair').value) $('pair').value = prefs.pair = 'ja-zh'; // 保存値が古いとき
+  pair = prefs.pair.split('-');
+  showPair();
   log.className = `m-${prefs.mode} l-${prefs.layout}`;
   log.style.setProperty('--size', `${prefs.size}px`);
   if (prefs.pinyin === 'on' && !toPinyin) {
@@ -37,14 +45,16 @@ for (const k of Object.keys(prefs)) {
   $(k).value = prefs[k];
   $(k).addEventListener('change', () => {
     prefs[k] = $(k).value;
+    if (k === 'pair') setTimeout(switchPair);
     try { localStorage.setItem('prefs', JSON.stringify(prefs)); } catch {}
     applyPrefs();
   });
 }
 
 /* ---------- 表示 ---------- */
-const htmlLang = (l) => (l === 'zh' ? 'zh-Hans' : l || 'ja');
-const other = (l) => (l === 'zh' ? 'ja' : 'zh');
+const htmlLang = (l) => LANGS[l]?.html || l || 'ja';
+// 訳文の言語。発言が出た時点の組み合わせで決め、あとで言語を変えても変わらない
+const target = (s) => { s.pair ??= pair; return s.lang === s.pair[0] ? s.pair[1] : s.pair[0]; };
 let follow = true; // 上にスクロールしたら自動スクロールを止める
 
 function setStatus(s) { $('status').textContent = s; }
@@ -80,13 +90,14 @@ function render() {
   transcript.segs.forEach((s, i) => {
     let r = rows.get(s.id);
     if (!r) { r = makeRow(); rows.set(s.id, r); log.append(r.el); }
+    const to = target(s);
     const now = i === transcript.segs.length - 1;
     const key = JSON.stringify([s.lang, s.o, s.no, s.t, s.nt, now, prefs.pinyin, !!toPinyin]);
     if (r.key === key) return;
     r.key = key;
-    r.el.className = `seg ${s.lang}${now ? ' now' : ''}`;
+    r.el.className = `seg ${s.lang === s.pair[0] ? 'from-a' : 'from-b'}${now ? ' now' : ''}`;
     fill(r.or, s.lang, s.o, s.no);
-    fill(r.tr, other(s.lang), s.t, s.nt);
+    fill(r.tr, to, s.t, s.nt);
   });
   $('empty').hidden = transcript.segs.length > 0;
   if (follow) scrollDown();
@@ -98,11 +109,11 @@ log.addEventListener('scroll', () => {
 $('latest').addEventListener('click', () => { follow = true; scrollDown(); });
 
 /* ---------- 読み上げ（端末の音声。初期はオフ） ---------- */
-const voice = { zh: false, ja: false };
+const voice = {};
 let speaking = 0;
 function speak(text, lang) {
   const u = new SpeechSynthesisUtterance(text);
-  u.lang = lang === 'zh' ? 'zh-CN' : 'ja-JP';
+  u.lang = LANGS[lang].voice;
   u.rate = 1.1;
   speaking++;
   let ended = false;
@@ -116,23 +127,47 @@ function hush() { if (window.speechSynthesis) speechSynthesis.cancel(); speaking
 function speakNew() {
   for (const s of transcript.segs) {
     const from = s.spoken || 0, rest = s.t.slice(from);
-    const cut = s.closed ? rest.length : Math.max(...[...'。！？!?'].map((c) => rest.lastIndexOf(c))) + 1;
+    const cut = s.closed ? rest.length : [...rest.matchAll(/[。！？!?]|\.(?=\s|$)/g)].at(-1)?.index + 1;
     if (!cut) continue;
     s.spoken = from + cut;
-    const text = rest.slice(0, cut).trim(), lang = other(s.lang);
+    const text = rest.slice(0, cut).trim(), lang = target(s);
     if (text && voice[lang]) speak(text, lang);
   }
 }
-for (const l of ['zh', 'ja']) {
-  $(`voice-${l}`).addEventListener('click', (e) => {
-    if (!window.speechSynthesis) return setMessage('この端末では読み上げを使えません。');
-    voice[l] = !voice[l];
-    e.currentTarget.setAttribute('aria-pressed', voice[l]);
-    if (voice[l]) {
-      speechSynthesis.speak(new SpeechSynthesisUtterance('')); // iPhoneでは操作直後に一度鳴らす必要がある
-      setMessage('読み上げ中はマイクの音を送りません。同時に話すときはオフにしてください。');
-    } else { hush(); setMessage(''); }
+const voiceButtons = [$('voice-a'), $('voice-b')];
+voiceButtons.forEach((btn, i) => btn.addEventListener('click', () => {
+  if (!window.speechSynthesis) return setMessage('この端末では読み上げを使えません。');
+  const l = pair[i];
+  voice[l] = !voice[l];
+  showPair();
+  if (voice[l]) {
+    speechSynthesis.speak(new SpeechSynthesisUtterance('')); // iPhoneでは操作直後に一度鳴らす必要がある
+    setMessage('読み上げ中はマイクの音を送りません。同時に話すときはオフにしてください。');
+  } else { hush(); setMessage(''); }
+}));
+
+/* ---------- 言語の組み合わせ ---------- */
+function showPair() {
+  voiceButtons.forEach((btn, i) => {
+    btn.textContent = `🔊 ${pair[i]}`;
+    btn.setAttribute('aria-label', `${LANGS[pair[i]].name}の訳を読み上げる`);
+    btn.setAttribute('aria-pressed', !!voice[pair[i]]);
   });
+  $('hint').lang = LANGS[pair[1]].html;
+  $('hint').textContent = LANGS[pair[1]].hint;
+}
+// 聞き取り中なら、マイクは止めずに新しい言語でつなぎ直す
+function switchPair() {
+  hush();
+  const s = session;
+  if (!s || s.stopping || !s.node) return;
+  clearTimeout(s.timer);
+  const old = s.ws;
+  s.ws = null; s.ready = false; s.retry = 0;
+  old?.close();
+  transcript.closeAll(); render();
+  setStatus('言語を切り替え中');
+  connect(s);
 }
 
 /* ---------- APIキー ---------- */
@@ -156,14 +191,21 @@ function connect(s) {
   const ws = new WebSocket(WS_URL, ['soniox-api-key', store.get()]);
   s.ws = ws;
   ws.onopen = () => {
+    if (s.ws !== ws) return;
     const terms = prefs.terms.split('\n').map((t) => t.trim()).filter(Boolean).slice(0, 200);
-    ws.send(JSON.stringify(terms.length ? { ...CONFIG, context: { terms } } : CONFIG));
+    ws.send(JSON.stringify({
+      ...CONFIG,
+      language_hints: pair,
+      translation: { type: 'two_way', language_a: pair[0], language_b: pair[1] },
+      ...(terms.length && { context: { terms } }),
+    }));
     for (const b of s.buffer) ws.send(b);
     s.buffer = [];
     s.ready = true;
     if (!s.stopping) setStatus('聞き取り中');
   };
   ws.onmessage = (ev) => {
+    if (s.ws !== ws) return;
     const m = JSON.parse(ev.data);
     if (m.error_code) {
       console.error('soniox', m.error_code, m.error_type, m.error_message);
