@@ -13,12 +13,13 @@ const endsWith = (text, next, comma) => !/^\s*[。！？!?、，,.」』”’�
 const sentences = (text) => (text.match(/[。！？!?]+|\.(?=\s|$)/g) || []).length;
 
 export class Transcript {
-  constructor() { this.segs = []; this.floor = 1; }
+  constructor() { this.segs = []; this.floor = 1; this.epoch = 0; }
 
   clear() { this.floor = this.#nextId(); this.segs = []; }
 
   // 接続が切れたとき：未確定の文字も残し、次の接続と混ざらないよう閉じる
   closeAll() {
+    this.epoch++;
     for (const s of this.segs) {
       s.o += s.no; s.t += s.nt; s.no = ''; s.nt = ''; s.closed = s.done = true;
     }
@@ -29,18 +30,37 @@ export class Transcript {
     for (const s of this.segs) { s.no = ''; s.nt = ''; }
     this.segs = this.segs.filter((s) => s.o || s.t);
     this.passed = new Set(); // 未確定の訳が通り過ぎた行
+    const who = this.#speakers(tokens);
     for (const final of [true, false]) {
-      for (const t of tokens) if (!!t.is_final === final) this.#add(t, final);
+      for (const t of tokens) if (!!t.is_final === final) this.#add(t, final, who.get(t));
     }
   }
 
-  #add(tok, final) {
+  #add(tok, final, run) {
     const text = tok.text || '';
     if (text === '<end>' || text === '<fin>') { if (final) this.#end(); return; }
     for (const p of pieces(text)) {
       if (tok.translation_status === 'translation') this.#translation(p, tok, final);
-      else this.#original(p, tok, final);
+      else this.#original(p, tok, final, run);
     }
+  }
+
+  // 原文の各トークンに、同じ話者がどれだけ続くか（日本語の文字数換算）を付ける
+  #speakers(tokens) {
+    const map = new Map();
+    let run = null;
+    const spoken = tokens.filter((t) => t.speaker && t.text && t.translation_status !== 'translation' && !/^<\w+>$/.test(t.text));
+    for (const t of [...spoken.filter((x) => x.is_final), ...spoken.filter((x) => !x.is_final)]) {
+      if (!run || run.speaker !== t.speaker) run = { speaker: t.speaker, size: 0 };
+      run.size += units(t.text, t.language);
+      map.set(t, run);
+    }
+    return map;
+  }
+
+  // 話者が替わったか。文の途中での一瞬の揺れは、判定がまだ定まっていないだけなので無視する
+  #changed(s, text, run) {
+    return !!run && !!s.speaker && run.speaker !== s.speaker && (run.size >= 3 || endsWith(s.o + s.no, text, true));
   }
 
   // 間が空いた。ひとつ前の区切りより古い行は、訳を待つのをやめる
@@ -54,10 +74,11 @@ export class Transcript {
     }
   }
 
-  #original(text, tok, final) {
+  #original(text, tok, final, run) {
     let s = this.segs.at(-1);
-    if (!s || s.closed || (tok.language && s.lang && tok.language !== s.lang) || this.#full(s, text)) s = this.#open(tok.language);
+    if (!s || s.closed || (tok.language && s.lang && tok.language !== s.lang) || this.#changed(s, text, run) || this.#full(s, text)) s = this.#open(tok.language);
     if (!s.lang) s.lang = tok.language || '';
+    if (run && !s.speaker) s.speaker = run.speaker;
     if (tok.translation_status === 'none') s.none = true;
     if (final) s.o += text; else s.no += text;
   }
@@ -95,7 +116,7 @@ export class Transcript {
   #nextId() { return Math.max(this.floor, (this.segs.at(-1)?.id || 0) + 1); }
 
   #open(lang) {
-    const s = { id: this.#nextId(), lang: lang || '', o: '', t: '', no: '', nt: '', closed: false, done: false };
+    const s = { id: this.#nextId(), lang: lang || '', o: '', t: '', no: '', nt: '', closed: false, done: false, speaker: '', epoch: this.epoch };
     const prev = this.segs.at(-1);
     if (prev) prev.left ??= Date.now();
     this.segs.push(s);

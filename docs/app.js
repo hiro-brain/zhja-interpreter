@@ -1,4 +1,4 @@
-import { Transcript } from './transcript.js';
+import { Transcript } from './transcript.js?v=20261227b';
 
 const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 const CONFIG = {
@@ -27,7 +27,7 @@ const LANGS = { // own: その言語での呼び名（相手に見せて選ん�
 };
 const ANY = 'any'; // 何語でも自分の言語に訳す（一方向）
 const SIZES = [17, 20, 24, 29, 35, 42];
-const prefs = { me: 'ja', partner: 'zh', view: 'list', source: 'on', pinyin: 'off', speak: 'partner', size: 24, terms: '' };
+const prefs = { me: 'ja', partner: 'zh', view: 'list', who: 'on', source: 'on', pinyin: 'off', speak: 'partner', size: 24, terms: '' };
 try {
   const old = JSON.parse(localStorage.getItem('prefs') || '{}');
   if (old.pair && !old.partner) old.partner = old.pair.split('-')[1]; // 以前の版の保存値
@@ -66,7 +66,7 @@ async function applyPrefs() {
   }
 }
 settings.addEventListener('change', (e) => {
-  if (e.target.type === 'radio') set(e.target.name, e.target.value);
+  if (e.target.type === 'radio') { set(e.target.name, e.target.value); if (e.target.name === 'who') reconnect(); }
   if (e.target.id === 'terms') set('terms', e.target.value);
 });
 for (const [id, d] of [['smaller', -1], ['larger', 1]]) {
@@ -103,6 +103,7 @@ function fill(p, lang, done, pending) {
   p.children[1].textContent = pending;
   p.children[2].textContent = lang === 'zh' && prefs.pinyin === 'on' && toPinyin && done ? toPinyin(done.trim()) : '';
 }
+const HUES = [150, 60, 300, 200, 25, 105]; // 話者の印の色
 const LINE = '<span></span><span class="pending"></span><small lang="zh-Latn"></small>';
 
 // 1つの欄。reader があれば「その人が読む言葉」だけを出す（対面用）
@@ -127,12 +128,17 @@ class Pane {
         this.rows.set(s.id, r); this.el.append(r);
       }
       const to = target(s), now = i >= segs.length - 2; // 直前の文は訳が届いている途中のことがある
-      const key = JSON.stringify([s.lang, s.o, s.no, s.t, s.nt, s.closed, s.done, now, reader, prefs.pinyin, !!toPinyin]);
+      const prev = segs[i - 1];
+      const restart = !!s.speaker && !!prev && prev.epoch !== s.epoch; // つなぎ直すと、同じ人でも別の文字になりうる
+      const who = s.speaker && (restart || prev?.speaker !== s.speaker) ? s.speaker : '';
+      const key = JSON.stringify([who, restart, s.lang, s.o, s.no, s.t, s.nt, s.closed, s.done, now, reader, prefs.pinyin, !!toPinyin]);
       if (r.key === key) return;
       r.key = key;
       const own = reader && s.lang === reader;
       const plain = !s.t && !s.nt && (!to || s.none || s.done); // 訳のない発言は原文を大きく出す
-      r.className = `seg ${to === s.me || !to ? 'to-me' : 'to-partner'}${now ? ' now' : ''}${own ? ' own' : ''}${plain ? ' plain' : ''}`;
+      r.className = `seg ${to === s.me || !to ? 'to-me' : 'to-partner'}${now ? ' now' : ''}${own ? ' own' : ''}${plain ? ' plain' : ''}${restart ? ' restart' : ''}`;
+      if (who) { r.dataset.who = String.fromCharCode(64 + Number(who)); r.style.setProperty('--hue', HUES[(who - 1) % HUES.length]); }
+      else delete r.dataset.who;
       if (reader) {
         if (own || plain) fill(r.children[0], s.lang, s.o, s.no); else fill(r.children[0], to, s.t, s.nt);
       } else {
@@ -236,8 +242,12 @@ function switchLangs({ me, partner }) {
   prefs.me = me;
   set('partner', partner);
   setMessage('');
+  reconnect();
+}
+function reconnect() {
   const s = session;
   if (!s || s.stopping || !s.node) return;
+  transcript.closeAll(); render();
   clearTimeout(s.timer);
   const old = s.ws;
   s.ws = null; s.ready = false; s.retry = 0;
@@ -271,6 +281,7 @@ function connect(s) {
     const terms = prefs.terms.split('\n').map((t) => t.trim()).filter(Boolean).slice(0, 200);
     ws.send(JSON.stringify({
       ...CONFIG,
+      enable_speaker_diarization: prefs.who === 'on',
       ...(prefs.partner === ANY
         ? { language_hints: Object.keys(LANGS), translation: { type: 'one_way', target_language: prefs.me } }
         : { language_hints: [prefs.me, prefs.partner], translation: { type: 'two_way', language_a: prefs.me, language_b: prefs.partner } }),
@@ -336,7 +347,7 @@ async function start() {
     s.ctx.resume();
     s.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
     if (session !== s) return release(s);
-    await s.ctx.audioWorklet.addModule('./worklet.js');
+    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261227b');
     if (session !== s) return release(s);
     s.node = new AudioWorkletNode(s.ctx, 'pcm', { numberOfOutputs: 1 });
     s.node.port.onmessage = ({ data }) => {
@@ -423,7 +434,7 @@ $('clear').addEventListener('click', () => {
 });
 $('copy').addEventListener('click', async () => {
   settings.close();
-  const text = transcript.segs.map((s) => `${(s.o + s.no).trim()}\n${(s.t + s.nt).trim()}`).join('\n\n');
+  const text = transcript.segs.map((s) => `${s.speaker ? `${String.fromCharCode(64 + Number(s.speaker))}: ` : ''}${(s.o + s.no).trim()}\n${(s.t + s.nt).trim()}`).join('\n\n');
   if (!text) return setMessage('コピーする内容がまだありません。');
   try { await navigator.clipboard.writeText(text); setMessage('原文と訳文をコピーしました。'); }
   catch { setMessage('コピーできませんでした。'); }

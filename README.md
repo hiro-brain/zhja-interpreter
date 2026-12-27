@@ -30,3 +30,4 @@
 - `docs/transcript.js`：原文と訳文の振り分け
 - `docs/worklet.js`：音声の変換（16kHz PCM）
 - `docs/vendor/pinyin-pro.mjs`：ピンイン変換（pinyin-pro 3.29.5、MIT）
+- 更新するときは、`docs/index.html` と `docs/app.js` にある `?v=` の値を全部そろえて変える（端末に古い部品が残るのを防ぐ）。

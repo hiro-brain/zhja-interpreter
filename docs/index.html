@@ -16,7 +16,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
 <link rel="icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css">
+<link rel="stylesheet" href="./style.css?v=20261227b">
 </head>
 <body>
 <header>
@@ -57,6 +57,7 @@
   <h2 id="setTitle">設定</h2>
   <form method="dialog">
     <fieldset><legend>文字の大きさ</legend><div class="size"><button id="smaller" type="button" aria-label="文字を小さく">A−</button><output id="sample">你好 こんにちは</output><button id="larger" type="button" aria-label="文字を大きく">A+</button></div></fieldset>
+    <fieldset><legend>声で話す人を分ける（A・B・C…）</legend><div class="seg-ctl"><label><input type="radio" name="who" value="on"><span>分ける</span></label><label><input type="radio" name="who" value="off"><span>分けない</span></label></div></fieldset>
     <fieldset><legend>原文</legend><div class="seg-ctl"><label><input type="radio" name="source" value="on"><span>表示する</span></label><label><input type="radio" name="source" value="off"><span>訳だけ</span></label></div></fieldset>
     <fieldset><legend>中国語のピンイン</legend><div class="seg-ctl"><label><input type="radio" name="pinyin" value="on"><span>表示する</span></label><label><input type="radio" name="pinyin" value="off"><span>なし</span></label></div></fieldset>
     <fieldset><legend>読み上げボタンで読む訳</legend><div class="seg-ctl"><label><input type="radio" name="speak" value="partner"><span>相手の言語</span></label><label><input type="radio" name="speak" value="me"><span>自分の言語</span></label><label><input type="radio" name="speak" value="both"><span>両方</span></label></div></fieldset>
@@ -76,6 +77,6 @@
     <button type="submit">保存する</button>
   </form>
 </dialog>
-<script type="module" src="./app.js"></script>
+<script type="module" src="./app.js?v=20261227b"></script>
 </body>
 </html>
