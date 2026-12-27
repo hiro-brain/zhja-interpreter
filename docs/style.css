@@ -35,10 +35,18 @@ header { display: flex; justify-content: space-between; gap: 8px; padding: calc(
 #empty { color: var(--sub); padding: 24px 0; display: grid; gap: 12px; font-size: 17px; }
 .seg { padding: 10px 0; overflow-wrap: anywhere; opacity: .7; }
 .seg.now { opacity: 1; }
-.seg[data-who]::before {
-  content: attr(data-who); display: grid; place-items: center; width: 26px; height: 26px; margin: 6px 0 4px; border-radius: 50%;
-  font: 700 14px/1 -apple-system, sans-serif; color: var(--bg); background: oklch(var(--who-l) .1 var(--hue));
+.who-mark {
+  position: relative; display: grid; place-items: center; width: 28px; height: 28px; min-height: 0; padding: 0; margin: 6px 0 4px; border-radius: 50%;
+  font: 700 15px/1 -apple-system, sans-serif; color: var(--bg); background: oklch(var(--who-l) .1 var(--hue));
 }
+.who-mark::after { content: ""; position: absolute; inset: -9px; } /* 押せる範囲を広げる */
+.who-mark.unknown { background: var(--sub); }
+#personList { display: grid; gap: 8px; margin: 14px 0; }
+#personList button { display: flex; align-items: center; gap: 12px; text-align: left; }
+#personList .who-mark { margin: 0; flex: none; }
+.seg-ctl.who span { font-size: 14px; }
+#found { margin-top: 6px; }
+#found:empty { display: none; }
 .seg.restart { border-top: 1px solid var(--line); margin-top: 8px; }
 .or { font-size: max(15px, calc(var(--size) * .68)); line-height: 1.5; color: var(--sub); }
 .tr { font-size: var(--size); line-height: 1.42; font-weight: 600; min-height: 1.42em; }

@@ -1,4 +1,4 @@
-import { Transcript } from './transcript.js?v=20261227d';
+import { Transcript } from './transcript.js?v=20261227e';
 
 const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 const CONFIG = {
@@ -28,7 +28,7 @@ const LANGS = { // own: その言語での呼び名（相手に見せて選ん�
 };
 const ANY = 'any'; // 何語でも自分の言語に訳す（一方向）
 const SIZES = [17, 20, 24, 29, 35, 42];
-const prefs = { me: 'ja', partner: 'zh', view: 'list', who: 'on', away: 'off', source: 'on', pinyin: 'off', speak: 'partner', size: 24, terms: '' };
+const prefs = { me: 'ja', partner: 'zh', view: 'list', who: 'auto', away: 'off', source: 'on', pinyin: 'off', speak: 'partner', size: 24, terms: '' };
 try {
   const old = JSON.parse(localStorage.getItem('prefs') || '{}');
   if (old.pair && !old.partner) old.partner = old.pair.split('-')[1]; // 以前の版の保存値
@@ -37,6 +37,7 @@ try {
 if (!LANGS[prefs.me]) prefs.me = 'ja';
 if (prefs.partner !== ANY && (!LANGS[prefs.partner] || prefs.partner === prefs.me)) prefs.partner = prefs.me === 'zh' ? 'ja' : 'zh';
 if (prefs.speak === 'ja') prefs.speak = 'me'; // 以前の版の保存値
+if (!['off', 'auto', '2', '3', '4', '5', '6'].includes(prefs.who)) prefs.who = 'auto'; // 以前の版の保存値
 if (!SIZES.includes(prefs.size)) prefs.size = SIZES.find((n) => n >= Number(prefs.size)) || 24;
 if (prefs.partner === ANY) prefs.view = 'list';
 
@@ -67,7 +68,12 @@ async function applyPrefs() {
   }
 }
 settings.addEventListener('change', (e) => {
-  if (e.target.type === 'radio') { set(e.target.name, e.target.value); if (e.target.name === 'who') reconnect(); }
+  if (e.target.type === 'radio') {
+    const split = prefs.who !== 'off';
+    set(e.target.name, e.target.value);
+    if (split !== (prefs.who !== 'off')) reconnect(); // 人数だけの変更なら、つなぎ直さない
+    showFound();
+  }
   if (e.target.id === 'terms') set('terms', e.target.value);
 });
 for (const [id, d] of [['smaller', -1], ['larger', 1]]) {
@@ -104,6 +110,70 @@ function fill(p, lang, done, pending) {
   p.children[1].textContent = pending;
   p.children[2].textContent = lang === 'zh' && prefs.pinyin === 'on' && toPinyin && done ? toPinyin(done.trim()) : '';
 }
+/* ---------- 話す人 ---------- */
+// Sonioxは声ごとに番号を付けるだけで、人数は指定できない。人数を決めたときは、
+// 先に話した人から順に席（A・B・C…）を割り当て、あふれた声は「？」にして手で選べるようにする
+const seats = new Map();  // 声 → 席の番号
+const merged = new Map(); // 声 → まとめた先の声
+const voiceOf = (s) => (s.speaker ? `${s.epoch}:${s.speaker}` : '');
+const limit = () => Number(prefs.who) || 15;
+const letter = (seat) => (seat < limit() ? String.fromCharCode(65 + seat) : '？');
+function personOf(s) {
+  const v = voiceOf(s);
+  return merged.get(v) ?? v;
+}
+function freeSeat(epoch) {
+  const used = new Set([...seats].filter(([v]) => v.startsWith(`${epoch}:`)).map(([, n]) => n));
+  let n = 0;
+  while (used.has(n)) n++;
+  return n;
+}
+function seatOf(s) {
+  const p = personOf(s);
+  if (!p) return -1;
+  if (seats.has(p)) return seats.get(p);
+  const n = freeSeat(s.epoch);
+  if (s.o && n < limit()) seats.set(p, n); // 文字が確定するまでは仮の席
+  return n;
+}
+function peopleIn(epoch) {
+  return [...seats].filter(([v, n]) => v.startsWith(`${epoch}:`) && n < limit()).sort((a, b) => a[1] - b[1]);
+}
+function paintMark(el, seat) {
+  el.className = `who-mark${seat < limit() ? '' : ' unknown'}`;
+  el.textContent = letter(seat);
+  el.style.setProperty('--hue', HUES[seat % HUES.length]);
+}
+function showFound() {
+  const n = peopleIn(transcript.epoch).length;
+  $('found').textContent = prefs.who === 'off' ? '' : prefs.who === 'auto'
+    ? `${n ? `いまの会話：${n}人。` : ''}人数も自動で判別します。`
+    : `${prefs.who}人を超えた声は「？」になります。印を押すと、だれの声か選べます。`;
+}
+function openPerson(s) {
+  const me = personOf(s), seat = seatOf(s), known = seat < limit(), mine = [...merged].filter(([, to]) => to === me);
+  const others = peopleIn(s.epoch).filter(([v]) => v !== me);
+  const choice = (n, text, run) => {
+    const b = document.createElement('button');
+    b.type = 'button';
+    if (n != null) { const m = document.createElement('span'); paintMark(m, n); b.append(m); }
+    b.append(text);
+    b.onclick = () => { run(); $('person').close(); render(); };
+    return b;
+  };
+  $('personTitle').textContent = known ? `${letter(seat)}の声` : 'この声はだれ？';
+  $('personNote').textContent = others.length ? 'ほかの人と同じ声なら選んでください。これまでの分も、これからの分もまとまります。' : 'ほかの人の声は、まだありません。';
+  $('personList').replaceChildren(
+    ...others.map(([v, n]) => choice(n, `${letter(n)}と同じ人`, () => {
+      for (const [from] of mine) merged.set(from, v);
+      merged.set(me, v); seats.delete(me);
+    })),
+    ...(!known ? [choice(null, '別の人（人数を1人増やす）', () => set('who', limit() < 6 ? String(limit() + 1) : 'auto'))] : []),
+    ...(mine.length ? [choice(null, 'まとめた声を元に戻す', () => { for (const [from] of mine) merged.delete(from); })] : []),
+  );
+  $('person').showModal();
+}
+
 const HUES = [150, 60, 300, 200, 25, 105]; // 話者の印の色
 const LINE = '<span></span><span class="pending"></span><small lang="zh-Latn"></small>';
 
@@ -119,32 +189,35 @@ class Pane {
   toEnd() { this.follow = true; this.el.scrollTop = this.el.scrollHeight; }
   render() {
     if (this.el.hidden) return;
-    const segs = transcript.segs, live = new Set(segs.map((s) => s.id)), reader = this.reader?.();
+    const segs = transcript.segs, seat = segs.map(seatOf), live = new Set(segs.map((s) => s.id)), reader = this.reader?.();
     for (const [id, r] of this.rows) if (!live.has(id)) { r.remove(); this.rows.delete(id); }
     segs.forEach((s, i) => {
       let r = this.rows.get(s.id);
       if (!r) {
         r = document.createElement('section');
-        r.innerHTML = reader ? `<p class="tr">${LINE}</p>` : `<p class="or">${LINE}</p><p class="tr">${LINE}</p>`;
+        r.innerHTML = '<button type="button" class="who-mark" hidden></button>' + (reader ? `<p class="tr">${LINE}</p>` : `<p class="or">${LINE}</p><p class="tr">${LINE}</p>`);
+        r.children[0].onclick = () => openPerson(r.seg);
         this.rows.set(s.id, r); this.el.append(r);
       }
+      r.seg = s;
       const to = target(s), now = i >= segs.length - 2; // 直前の文は訳が届いている途中のことがある
       const prev = segs[i - 1];
       const restart = !!s.speaker && !!prev && prev.epoch !== s.epoch; // つなぎ直すと、同じ人でも別の文字になりうる
-      const who = s.speaker && (restart || prev?.speaker !== s.speaker) ? s.speaker : '';
-      const key = JSON.stringify([who, restart, s.lang, s.o, s.no, s.t, s.nt, s.closed, s.done, now, reader, prefs.pinyin, !!toPinyin]);
+      const who = s.speaker && (restart || !prev?.speaker || seat[i] !== seat[i - 1] || personOf(s) !== personOf(prev)) ? letter(seat[i]) : '';
+      const key = JSON.stringify([who, seat[i], restart, s.lang, s.o, s.no, s.t, s.nt, s.closed, s.done, now, reader, prefs.pinyin, !!toPinyin]);
       if (r.key === key) return;
       r.key = key;
       const own = reader && s.lang === reader;
       const plain = !s.t && !s.nt && (!to || s.none || s.done); // 訳のない発言は原文を大きく出す
       r.className = `seg ${to === s.me || !to ? 'to-me' : 'to-partner'}${now ? ' now' : ''}${own ? ' own' : ''}${plain ? ' plain' : ''}${restart ? ' restart' : ''}`;
-      if (who) { r.dataset.who = String.fromCharCode(64 + Number(who)); r.style.setProperty('--hue', HUES[(who - 1) % HUES.length]); }
-      else delete r.dataset.who;
+      const mark = r.children[0];
+      mark.hidden = !who;
+      if (who) { paintMark(mark, seat[i]); mark.setAttribute('aria-label', `話している人：${who}。変更する`); }
       if (reader) {
-        if (own || plain) fill(r.children[0], s.lang, s.o, s.no); else fill(r.children[0], to, s.t, s.nt);
+        if (own || plain) fill(r.children[1], s.lang, s.o, s.no); else fill(r.children[1], to, s.t, s.nt);
       } else {
-        fill(r.children[0], s.lang, s.o, s.no);
-        fill(r.children[1], to, s.t, s.nt);
+        fill(r.children[1], s.lang, s.o, s.no);
+        fill(r.children[2], to, s.t, s.nt);
       }
     });
     if (this.follow) this.toEnd();
@@ -317,7 +390,7 @@ function connect(s) {
     const terms = prefs.terms.split('\n').map((t) => t.trim()).filter(Boolean).slice(0, 200);
     ws.send(JSON.stringify({
       ...CONFIG,
-      enable_speaker_diarization: prefs.who === 'on',
+      enable_speaker_diarization: prefs.who !== 'off',
       ...(prefs.partner === ANY
         ? { language_hints: Object.keys(LANGS), translation: { type: 'one_way', target_language: prefs.me } }
         : { language_hints: [prefs.me, prefs.partner], translation: { type: 'two_way', language_a: prefs.me, language_b: prefs.partner } }),
@@ -383,7 +456,7 @@ async function start() {
     s.ctx.resume();
     s.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
     if (session !== s) return release(s);
-    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261227d');
+    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261227e');
     if (session !== s) return release(s);
     s.node = new AudioWorkletNode(s.ctx, 'pcm', { numberOfOutputs: 1 });
     s.node.port.onmessage = ({ data }) => {
@@ -503,7 +576,7 @@ document.addEventListener('visibilitychange', () => {
 
 toggle.addEventListener('click', () => (session ? stop() : start()));
 $('changeKey').addEventListener('click', () => { settings.close(); askPass(false); });
-$('open').addEventListener('click', () => { showUsage(); settings.showModal(); });
+$('open').addEventListener('click', () => { showUsage(); showFound(); settings.showModal(); });
 $('clear').addEventListener('click', () => {
   settings.close();
   const old = transcript.segs;
@@ -513,13 +586,13 @@ $('clear').addEventListener('click', () => {
 });
 $('copy').addEventListener('click', async () => {
   settings.close();
-  const text = transcript.segs.map((s) => `${s.speaker ? `${String.fromCharCode(64 + Number(s.speaker))}: ` : ''}${(s.o + s.no).trim()}\n${(s.t + s.nt).trim()}`).join('\n\n');
+  const text = transcript.segs.map((s) => `${s.speaker ? `${letter(seatOf(s))}: ` : ''}${(s.o + s.no).trim()}\n${(s.t + s.nt).trim()}`).join('\n\n');
   if (!text) return setMessage('コピーする内容がまだありません。');
   try { await navigator.clipboard.writeText(text); setMessage('原文と訳文をコピーしました。'); }
   catch { setMessage('コピーできませんでした。'); }
 });
 
-for (const d of [settings, $('langs')]) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+for (const d of [settings, $('langs'), $('person')]) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
 
 applyPrefs();
 showUsage();
