@@ -1,4 +1,4 @@
-import { Transcript } from './transcript.js?v=20261227f';
+import { Transcript } from './transcript.js?v=20261227g';
 
 const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 const CONFIG = {
@@ -27,7 +27,7 @@ const LANGS = { // own: その言語での呼び名（相手に見せて選ん�
   ko: { name: '韓国語', own: '한국어', voice: 'ko-KR', html: 'ko', hint: '아래의 둥근 버튼을 누르고 말씀하세요.' },
 };
 const ANY = 'any'; // 何語でも自分の言語に訳す（一方向）
-const SIZES = [17, 20, 24, 29, 35, 42];
+const SIZES = [13, 15, 17, 20, 24, 29, 35, 42];
 const prefs = { me: 'ja', partner: 'zh', view: 'list', who: 'auto', away: 'off', source: 'on', pinyin: 'off', speak: 'partner', size: 24, terms: '' };
 try {
   const old = JSON.parse(localStorage.getItem('prefs') || '{}');
@@ -463,7 +463,7 @@ async function start() {
     s.ctx.resume();
     s.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
     if (session !== s) return release(s);
-    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261227f');
+    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261227g');
     if (session !== s) return release(s);
     s.node = new AudioWorkletNode(s.ctx, 'pcm', { numberOfOutputs: 1 });
     s.node.port.onmessage = ({ data }) => {
