@@ -16,7 +16,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
 <link rel="icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css?v=20261227c">
+<link rel="stylesheet" href="./style.css?v=20261227d">
 </head>
 <body>
 <header>
@@ -35,6 +35,7 @@
     <div class="center">
       <button id="toggle" type="button" aria-label="開始"><svg viewBox="0 0 24 24" aria-hidden="true"><g class="mic"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0014 0M12 18v3"/></g><rect class="sq" x="7" y="7" width="10" height="10" rx="1.5"/></svg></button>
       <p><span id="status" role="status">停止中</span> <span id="time" hidden>0:00</span></p>
+      <p id="today" hidden></p>
     </div>
     <button id="voice" type="button" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.5v5h3.5L12 19V5L7.500 9.5zM15.500 9a4 4 0 010 6M18 6.500a8 8 0 010 11"/></svg>読み上げ</button>
   </div>
@@ -64,6 +65,7 @@
     <fieldset><legend>読み上げボタンで読む訳</legend><div class="seg-ctl"><label><input type="radio" name="speak" value="partner"><span>相手の言語</span></label><label><input type="radio" name="speak" value="me"><span>自分の言語</span></label><label><input type="radio" name="speak" value="both"><span>両方</span></label></div></fieldset>
     <label class="tall">人名・専門用語（1行に1つ。次の開始から有効）
       <textarea id="terms" rows="3"></textarea></label>
+    <section id="usage" hidden><h3>使った時間（直近7日）</h3><dl></dl></section>
     <div class="two"><button id="copy" type="button">全文をコピー</button><button id="clear" type="button">画面を消去</button></div>
     <button id="changeKey" type="button">APIキーを変更</button>
     <button type="submit" class="main">閉じる</button>
@@ -78,6 +80,6 @@
     <button type="submit">保存する</button>
   </form>
 </dialog>
-<script type="module" src="./app.js?v=20261227c"></script>
+<script type="module" src="./app.js?v=20261227d"></script>
 </body>
 </html>

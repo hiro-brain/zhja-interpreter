@@ -1,4 +1,4 @@
-import { Transcript } from './transcript.js?v=20261227c';
+import { Transcript } from './transcript.js?v=20261227d';
 
 const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 const CONFIG = {
@@ -258,6 +258,40 @@ function reconnect() {
   connect(s);
 }
 
+/* ---------- 使った時間（この端末の中だけに記録） ---------- */
+const dayKey = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function readUsage() { try { return JSON.parse(localStorage.getItem('usage')) || {}; } catch { return {}; } }
+function duration(sec) {
+  const m = Math.floor(sec / 60);
+  return m < 1 ? '1分未満' : m < 60 ? `${m}分` : `${Math.floor(m / 60)}時間${m % 60}分`;
+}
+function countUsage(s) { // 送った音声の長さで数える。マイクが止まっていた間は入らない
+  const sec = s.used / 32000;
+  s.used = 0;
+  if (!sec) return;
+  const all = readUsage(), k = dayKey(new Date());
+  all[k] = (all[k] || 0) + sec;
+  const kept = Object.fromEntries(Object.entries(all).sort().slice(-31));
+  try { localStorage.setItem('usage', JSON.stringify(kept)); } catch {}
+  showUsage();
+}
+function showUsage() {
+  const all = readUsage(), today = all[dayKey(new Date())];
+  $('today').hidden = !today;
+  $('today').textContent = today ? `今日 ${duration(today)}` : '';
+  const rows = [...Array(7).keys()].flatMap((i) => {
+    const d = new Date(); d.setDate(d.getDate() - i);
+    const sec = all[dayKey(d)];
+    if (!sec) return [];
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = `${d.getMonth() + 1}/${d.getDate()}（${'日月火水木金土'[d.getDay()]}）`;
+    dd.textContent = duration(sec);
+    return [dt, dd];
+  });
+  $('usage').hidden = !rows.length;
+  $('usage').querySelector('dl').replaceChildren(...rows);
+}
+
 /* ---------- APIキー ---------- */
 const store = {
   get() { try { return localStorage.getItem('sonioxKey') || ''; } catch { return this.v || ''; } },
@@ -338,7 +372,7 @@ function setButton(on) {
 }
 async function start() {
   if (!store.get()) return askPass(false);
-  const s = { buffer: [], ready: false, retry: 0, bytes: 0, lastHeard: Date.now(), began: Date.now() };
+  const s = { buffer: [], ready: false, retry: 0, bytes: 0, used: 0, lastHeard: Date.now(), began: Date.now() };
   session = s;
   setMessage(''); setStatus('準備中');
   setButton(true); setTime(0);
@@ -349,12 +383,13 @@ async function start() {
     s.ctx.resume();
     s.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
     if (session !== s) return release(s);
-    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261227c');
+    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261227d');
     if (session !== s) return release(s);
     s.node = new AudioWorkletNode(s.ctx, 'pcm', { numberOfOutputs: 1 });
     s.node.port.onmessage = ({ data }) => {
       s.bytes += data.byteLength;
       if (s.stopping || s.paused) return;
+      s.used += data.byteLength;
       const pcm = new Int16Array(data);
       let peak = 0;
       for (const v of pcm) peak = Math.max(peak, Math.abs(v));
@@ -377,6 +412,7 @@ async function start() {
   }
   s.watch = setInterval(() => {
     setTime(Date.now() - s.began);
+    countUsage(s);
     if (Date.now() - s.began > SESSION_LIMIT_MS) return stop('2時間たったので停止しました。続ける場合は丸いボタンを押してください。');
     if (document.hidden && s.away && Date.now() - s.away.at > AWAY_LIMIT_MS) return stop('画面を離れて30分たったので停止しました。');
     if (Date.now() - s.lastHeard > SILENCE_LIMIT_MS) stop('10分間発話がなかったので停止しました。');
@@ -430,6 +466,7 @@ async function stop(message = '', action) {
   const s = session;
   if (!s || s.stopping) return;
   s.stopping = true;
+  countUsage(s);
   hush();
   release(s);
   if (message) setMessage(message, action);
@@ -456,6 +493,7 @@ async function keepAwake() {
 }
 
 document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) showUsage(); // 日付が変わっていれば表示を直す
   if (!session) return;
   if (!document.hidden) { keepAwake(); comeBack(session); return; }
   if (navigator.maxTouchPoints === 0) return; // パソコンでは止めない
@@ -465,7 +503,7 @@ document.addEventListener('visibilitychange', () => {
 
 toggle.addEventListener('click', () => (session ? stop() : start()));
 $('changeKey').addEventListener('click', () => { settings.close(); askPass(false); });
-$('open').addEventListener('click', () => settings.showModal());
+$('open').addEventListener('click', () => { showUsage(); settings.showModal(); });
 $('clear').addEventListener('click', () => {
   settings.close();
   const old = transcript.segs;
@@ -484,4 +522,5 @@ $('copy').addEventListener('click', async () => {
 for (const d of [settings, $('langs')]) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
 
 applyPrefs();
+showUsage();
 if (!store.get()) askPass(false);

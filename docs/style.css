@@ -61,6 +61,10 @@ footer { border-top: 1px solid var(--line); padding: 8px 12px calc(8px + env(saf
 .dock > button[aria-pressed="true"] { background: var(--raised); color: var(--me); font-weight: 600; }
 .center { display: grid; justify-items: center; gap: 8px; padding-top: 8px; }
 .center p { font-size: 13px; color: var(--sub); line-height: 1.3; min-width: 130px; text-align: center; font-variant-numeric: tabular-nums; }
+#today { margin-top: -6px; }
+#usage h3 { text-align: left; font-weight: 400; margin-bottom: 4px; }
+#usage dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 16px; font-variant-numeric: tabular-nums; }
+#usage dd { margin: 0; text-align: right; }
 #toggle { --level: 0; width: 72px; height: 72px; padding: 0; border-radius: 50%; display: grid; place-items: center; background: var(--go); color: var(--go-ink); }
 #toggle svg { width: 34px; height: 34px; }
 #toggle .sq { display: none; fill: currentColor; }
