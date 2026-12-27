@@ -1,4 +1,4 @@
-import { Transcript } from './transcript.js?v=20261227e';
+import { Transcript } from './transcript.js?v=20261227f';
 
 const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 const CONFIG = {
@@ -39,7 +39,7 @@ if (prefs.partner !== ANY && (!LANGS[prefs.partner] || prefs.partner === prefs.m
 if (prefs.speak === 'ja') prefs.speak = 'me'; // 以前の版の保存値
 if (!['off', 'auto', '2', '3', '4', '5', '6'].includes(prefs.who)) prefs.who = 'auto'; // 以前の版の保存値
 if (!SIZES.includes(prefs.size)) prefs.size = SIZES.find((n) => n >= Number(prefs.size)) || 24;
-if (prefs.partner === ANY) prefs.view = 'list';
+if (!['list', 'split', 'face'].includes(prefs.view) || prefs.partner === ANY && prefs.view === 'face') prefs.view = 'list';
 
 let toPinyin = null;
 function set(k, v) {
@@ -50,6 +50,7 @@ function set(k, v) {
 async function applyPrefs() {
   const { me, partner } = prefs, face = prefs.view === 'face';
   document.body.classList.toggle('face', face);
+  document.body.classList.toggle('split', prefs.view === 'split');
   document.body.classList.toggle('no-source', prefs.source === 'off');
   document.body.style.setProperty('--size', `${prefs.size}px`);
   $('langLabel').textContent = partner === ANY ? `何語でも → ${LANGS[me].name}` : `${LANGS[me].name} ⇄ ${LANGS[partner].name}`;
@@ -57,7 +58,7 @@ async function applyPrefs() {
   $('hint').lang = htmlLang(partner);
   $('paneTop').hidden = $('paneBottom').hidden = !face;
   $('log').hidden = face;
-  $('face').setAttribute('aria-pressed', face);
+  for (const b of $('views').querySelectorAll('[data-view]')) b.setAttribute('aria-pressed', b.dataset.view === prefs.view);
   $('smaller').disabled = prefs.size === SIZES[0];
   $('larger').disabled = prefs.size === SIZES.at(-1);
   $('terms').value = prefs.terms;
@@ -209,7 +210,7 @@ class Pane {
       r.key = key;
       const own = reader && s.lang === reader;
       const plain = !s.t && !s.nt && (!to || s.none || s.done); // 訳のない発言は原文を大きく出す
-      r.className = `seg ${to === s.me || !to ? 'to-me' : 'to-partner'}${now ? ' now' : ''}${own ? ' own' : ''}${plain ? ' plain' : ''}${restart ? ' restart' : ''}`;
+      r.className = `seg ${to === s.me || !to ? 'to-me' : 'to-partner'}${now ? ' now' : ''}${own ? ' own' : ''}${plain ? ' plain' : ''}${s.lang === s.me ? ' from-me' : ''}${restart ? ' restart' : ''}`;
       const mark = r.children[0];
       mark.hidden = !who;
       if (who) { paintMark(mark, seat[i]); mark.setAttribute('aria-label', `話している人：${who}。変更する`); }
@@ -230,11 +231,17 @@ function render() {
   for (const p of panes) p.render();
 }
 $('latest').addEventListener('click', () => mainPane.toEnd());
-$('face').addEventListener('click', () => {
-  if (prefs.partner === ANY) return setMessage('対面表示は、相手の言語を選ぶと使えます。', { label: '選ぶ', run: openLangs });
-  set('view', prefs.view === 'face' ? 'list' : 'face');
+$('viewOpen').addEventListener('click', () => $('views').showModal());
+$('views').addEventListener('click', (e) => {
+  const view = e.target.closest('[data-view]')?.dataset.view;
+  if (!view) return;
+  $('views').close();
+  if (view === 'face' && prefs.partner === ANY) return setMessage('対面表示は、相手の言語を選ぶと使えます。', { label: '選ぶ', run: openLangs });
+  set('view', view);
   for (const p of panes) if (!p.el.hidden) p.toEnd();
 });
+// 端末の向きを変えても、最新を見ていたなら最新のままにする
+window.addEventListener('resize', () => { for (const p of panes) if (!p.el.hidden && p.follow) p.toEnd(); });
 
 /* ---------- 読み上げ（端末の音声。開くたびにオフから始まる） ---------- */
 let voiceOn = false, speaking = 0;
@@ -312,7 +319,7 @@ $('langOpen').addEventListener('click', openLangs);
 function switchLangs({ me, partner }) {
   hush();
   transcript.closeAll(); render(); // それまでの発言は元の言語のまま残す
-  if (partner === ANY) prefs.view = 'list';
+  if (partner === ANY && prefs.view === 'face') prefs.view = 'list';
   prefs.me = me;
   set('partner', partner);
   setMessage('');
@@ -456,7 +463,7 @@ async function start() {
     s.ctx.resume();
     s.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
     if (session !== s) return release(s);
-    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261227e');
+    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261227f');
     if (session !== s) return release(s);
     s.node = new AudioWorkletNode(s.ctx, 'pcm', { numberOfOutputs: 1 });
     s.node.port.onmessage = ({ data }) => {
@@ -592,7 +599,7 @@ $('copy').addEventListener('click', async () => {
   catch { setMessage('コピーできませんでした。'); }
 });
 
-for (const d of [settings, $('langs'), $('person')]) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+for (const d of [settings, $('langs'), $('person'), $('views')]) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
 
 applyPrefs();
 showUsage();
