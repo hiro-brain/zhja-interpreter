@@ -126,12 +126,12 @@ class Pane {
         r.innerHTML = reader ? `<p class="tr">${LINE}</p>` : `<p class="or">${LINE}</p><p class="tr">${LINE}</p>`;
         this.rows.set(s.id, r); this.el.append(r);
       }
-      const to = target(s), now = i === segs.length - 1;
-      const key = JSON.stringify([s.lang, s.o, s.no, s.t, s.nt, s.closed, now, reader, prefs.pinyin, !!toPinyin]);
+      const to = target(s), now = i >= segs.length - 2; // 直前の文は訳が届いている途中のことがある
+      const key = JSON.stringify([s.lang, s.o, s.no, s.t, s.nt, s.closed, s.done, now, reader, prefs.pinyin, !!toPinyin]);
       if (r.key === key) return;
       r.key = key;
       const own = reader && s.lang === reader;
-      const plain = !s.t && !s.nt && (!to || s.closed); // 訳のない発言は原文を大きく出す
+      const plain = !s.t && !s.nt && (!to || s.none || s.done); // 訳のない発言は原文を大きく出す
       r.className = `seg ${to === s.me || !to ? 'to-me' : 'to-partner'}${now ? ' now' : ''}${own ? ' own' : ''}${plain ? ' plain' : ''}`;
       if (reader) {
         if (own || plain) fill(r.children[0], s.lang, s.o, s.no); else fill(r.children[0], to, s.t, s.nt);
