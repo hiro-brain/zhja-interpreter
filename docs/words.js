@@ -183,7 +183,7 @@ function jaWords(text, dict) {
       const kind = KANJI.test(text[i]) ? KANJI : KATAKANA.test(text[i]) ? KATAKANA : null;
       n = 1;
       if (kind) {
-        while (i + n < text.length && n < JA_MAX && kind.test(text[i + n]) && !map.has(text.slice(i + n, i + n + 2))) n++;
+        while (i + n < text.length && n < (kind === KATAKANA ? 20 : JA_MAX) && kind.test(text[i + n]) && !map.has(text.slice(i + n, i + n + 2))) n++;
         out.push({ w: text.slice(i, i + n), at: i, lv: 0, mean: '', known: false, py: '' });
       }
       i += n;

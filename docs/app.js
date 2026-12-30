@@ -1,5 +1,5 @@
-import { Transcript } from './transcript.js?v=20261231c';
-import { Link } from './link.js?v=20261231c';
+import { Transcript } from './transcript.js?v=20261231d';
+import { Link } from './link.js?v=20261231d';
 
 const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 const CONFIG = {
@@ -30,7 +30,7 @@ const LANGS = { // own: その言語での呼び名（相手に見せて選ん�
 const ANY = 'any'; // 何語でも自分の言語に訳す（一方向）
 const SIZES = [13, 15, 17, 20, 24, 29, 35, 42];
 // 古い Safari（16.4 より前）は pinyin.js の書き方を読めないので、直す前の読みを使う
-const loadPinyin = () => import('./pinyin.js?v=20261231c').catch(() => import('./vendor/pinyin-pro.mjs'));
+const loadPinyin = () => import('./pinyin.js?v=20261231d').catch(() => import('./vendor/pinyin-pro.mjs'));
 const prefs = { me: 'ja', partner: 'zh', view: 'list', who: 'auto', away: 'off', source: 'on', pinyin: 'off', study: 'off', speak: 'partner', size: 24, terms: '' };
 try {
   const old = JSON.parse(localStorage.getItem('prefs') || '{}');
@@ -123,14 +123,19 @@ function fill(p, lang, done, pending, guest) {
 }
 // 学習表示：単語ごとに区切り、上に読み、下に難しさの色の線を付ける
 const READ_LANG = { zh: 'zh-Latn', ko: 'ko-Latn', ja: 'ja' };
+// 文字の並びの幅の目安（文字の大きさを1として。英字とピンインは細い）
+const wide = (text) => [...text].reduce((n, c) => n + (c < '\u0250' ? .56 : 1), .3);
 function studyNodes(text, lang) {
   const kit = kits[lang], kept = memoWords();
-  return kit.tokens(text, lang, kit.dict, kit).map((x) => {
+  return kit.tokens(text, lang, kit.dict, kit).map((x, i, all) => {
     if (!x.w) return x.text;
     const r = document.createElement('ruby'), base = document.createElement('span');
     r.memo = `${lang}:${x.base || x.w}`;
     r.className = `w lv-${kit.band(lang, x)}${kept.has(r.memo) ? ' kept' : ''}${lang === 'en' || lang === 'ko' ? ' spaced' : ''}`;
     r.word = x; r.tabIndex = 0; r.setAttribute('role', 'button');
+    // 列より長い単語と読みは、列に収まる大きさに縮める（style.css の --col）。直後の句読点だけが次の行に落ちないよう、その幅（--tail）も空ける
+    const n = wide(x.w), read = wide(x.py || ''), next = all[i + 1]?.text || '', tail = /^[、。，！？」』”’）]/.test(next) ? 1 : /^[!?,.)]/.test(next) ? .65 : 0;
+    if (n + tail > 2.9 || read > 5) r.style.cssText = `--n:${n.toFixed(1)};--read:${read.toFixed(1)};--tail:${tail}`;
     base.textContent = x.w; // 線は文字のほうにだけ引く
     r.append(base);
     if (x.py) { const rt = document.createElement('rt'); rt.textContent = x.py; rt.lang = READ_LANG[lang]; r.append(rt); }
@@ -557,7 +562,7 @@ async function start() {
     s.ctx.resume();
     s.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
     if (session !== s) return release(s);
-    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261231c');
+    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261231d');
     if (session !== s) return release(s);
     s.node = new AudioWorkletNode(s.ctx, 'pcm', { numberOfOutputs: 1 });
     s.node.port.onmessage = ({ data }) => {
@@ -703,7 +708,7 @@ const kits = {}, kitLoads = {};
 let wordView = { memo: false, line: '', lang: '', words: [] };
 const STUDY = ['zh', 'ja', 'en', 'ko'];
 const studyLangs = () => (prefs.partner === ANY ? STUDY : [prefs.partner]).filter((l) => l !== prefs.me && STUDY.includes(l));
-const loadWords = (lang) => (kitLoads[lang] ||= Promise.all([import('./words.js?v=20261231c'), import('./lookup.js?v=20261231c'), import(`./dict-${lang}.js?v=20261231c`), lang === 'zh' ? loadPinyin() : {}])
+const loadWords = (lang) => (kitLoads[lang] ||= Promise.all([import('./words.js?v=20261231d'), import('./lookup.js?v=20261231d'), import(`./dict-${lang}.js?v=20261231d`), lang === 'zh' ? loadPinyin() : {}])
   .then(([w, k, d, p]) => (kits[lang] = { ...w, ...k, dict: d.default, pinyin: p.pinyin }), (e) => { delete kitLoads[lang]; throw e; }));
 const memoId = (m) => `${m.lang || 'zh'}:${m.w}`;
 // メモには、活用・変化する前の形で入れる。読みもその形のものにする
