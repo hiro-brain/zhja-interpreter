@@ -3,11 +3,13 @@
   --bg: #fff; --raised: #eef0f4; --ink: #14171c; --sub: #59606b; --line: #dde1e7;
   --me: #0b55b0; --partner: #8f2763; --go: #0b55b0; --go-ink: #fff; --stop: #c22f2f;
   --card: #f5f6f8; --size: 24px; --who-l: 48%;
+  --lv-low: #9aa3b0; --lv-mid: #c98a00; --lv-high: #d1492e;
 }
 @media (prefers-color-scheme: dark) {
   :root {
     --bg: #101216; --raised: #22262d; --ink: #f1f3f6; --sub: #a4acb8; --line: #2b3038;
     --me: #9cc6ff; --partner: #f3a8d0; --go: #9cc6ff; --go-ink: #0a1a2e; --stop: #ff8078; --card: #1a1d23; --who-l: 80%;
+    --lv-low: #6b7482; --lv-mid: #f0b84a; --lv-high: #ff8f6b;
   }
 }
 * { box-sizing: border-box; }
@@ -180,3 +182,45 @@ legend, .tall { font-size: 15px; padding: 0; margin-bottom: 6px; }
 dialog button[type="submit"] { background: var(--ink); color: var(--bg); font-weight: 600; }
 .note { font-size: 14px; color: var(--sub); }
 #gateError { font-size: 15px; color: var(--stop); }
+
+/* 単語 */
+#wordsLine { font-size: 20px; line-height: 1.5; margin: 0 0 12px; }
+#wordsLine:empty { display: none; }
+#wordsList { list-style: none; margin: 0 0 10px; padding: 0; display: grid; gap: 6px; }
+#wordsList button { display: block; width: 100%; text-align: left; padding: 8px 12px; line-height: 1.4; border: 2px solid transparent; }
+#wordsList button[aria-pressed="true"] { border-color: var(--me); }
+#wordsList strong { font-size: 20px; margin-right: 10px; }
+#wordsList span { color: var(--sub); font-size: 15px; }
+#wordsList em { font-style: normal; font-size: 12px; color: var(--sub); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; margin-left: 8px; }
+#wordsList p { margin: 2px 0 0; font-size: 16px; }
+#words .two { margin-bottom: 8px; }
+#memoShow { width: 100%; margin-top: 8px; }
+
+/* 学習表示：線の色は難しさ（灰＝初級、黄＝中級、赤＝上級、点線＝辞書にない語） */
+ruby.w { ruby-align: center; margin-right: .22em; cursor: pointer; border-radius: 4px; -webkit-tap-highlight-color: transparent; }
+ruby.w > span { border-bottom: 2px solid var(--lv-low); }
+ruby.w rt { font-size: max(.48em, 11px); font-weight: 400; color: var(--sub); user-select: none; }
+ruby.w.lv-mid > span { border-color: var(--lv-mid); }
+ruby.w.lv-high > span { border-color: var(--lv-high); }
+ruby.w.lv-none > span { border-bottom-style: dotted; }
+ruby.w { white-space: nowrap; }
+ruby.w.spaced { margin-right: 0; white-space: normal; }
+#tipBase:empty, #tipFrom:empty { display: none; }
+#tip #tipWord { overflow-wrap: anywhere; }
+ruby.w.kept { background: color-mix(in srgb, var(--me) 16%, transparent); }
+ruby.w:focus-visible { outline: 2px solid var(--me); }
+.seg p:has(ruby.w) { line-height: 2.1; }
+.legend { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.legend span { text-decoration: underline 2px var(--lv-low); text-underline-offset: .3em; }
+.legend .lv-mid { text-decoration-color: var(--lv-mid); }
+.legend .lv-high { text-decoration-color: var(--lv-high); }
+.legend .lv-none { text-decoration-style: dotted; }
+#tip { position: fixed; z-index: 5; width: min(300px, calc(100vw - 16px)); background: var(--bg); color: var(--ink); border: 1px solid var(--line); border-radius: 14px; padding: 12px; box-shadow: 0 8px 28px rgb(0 0 0 / .22); display: grid; gap: 6px; }
+#tip[hidden] { display: none; }
+#tip strong { font-size: 24px; margin-right: 10px; }
+#tip span { color: var(--sub); }
+#tip em { font-style: normal; font-size: 12px; color: var(--sub); border: 1px solid var(--line); border-radius: 6px; padding: 1px 6px; margin-left: 8px; }
+#tipJa { font-size: 17px; }
+#tip div { display: grid; gap: 6px; margin-top: 4px; }
+#tip button { min-height: 44px; font-size: 15px; }
+#tipKeep { background: var(--ink); color: var(--bg); font-weight: 600; }

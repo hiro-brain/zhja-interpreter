@@ -1,4 +1,4 @@
-import { Transcript } from './transcript.js?v=20261227h';
+import { Transcript } from './transcript.js?v=20261230c';
 
 const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 const CONFIG = {
@@ -28,7 +28,7 @@ const LANGS = { // own: その言語での呼び名（相手に見せて選ん�
 };
 const ANY = 'any'; // 何語でも自分の言語に訳す（一方向）
 const SIZES = [13, 15, 17, 20, 24, 29, 35, 42];
-const prefs = { me: 'ja', partner: 'zh', view: 'list', who: 'auto', away: 'off', source: 'on', pinyin: 'off', speak: 'partner', size: 24, terms: '' };
+const prefs = { me: 'ja', partner: 'zh', view: 'list', who: 'auto', away: 'off', source: 'on', pinyin: 'off', study: 'off', speak: 'partner', size: 24, terms: '' };
 try {
   const old = JSON.parse(localStorage.getItem('prefs') || '{}');
   if (old.pair && !old.partner) old.partner = old.pair.split('-')[1]; // 以前の版の保存値
@@ -69,6 +69,8 @@ async function applyPrefs() {
   if (prefs.pinyin === 'on' && !toPinyin) {
     try { toPinyin = (await import('./vendor/pinyin-pro.mjs')).pinyin; render(); } catch (e) { console.error(e); }
   }
+  if (prefs.study === 'on') for (const l of studyLangs()) if (!kits[l]) loadWords(l).then(render, (e) => { console.error(e); setMessage('単語の辞書を読み込めませんでした。'); });
+  if (prefs.study !== 'on') closeTip();
 }
 settings.addEventListener('change', (e) => {
   if (e.target.type === 'radio') {
@@ -107,11 +109,29 @@ function setTime(ms) {
   $('time').textContent = h ? `${h}:${f(m)}:${f(t % 60)}` : `${m}:${f(t % 60)}`;
 }
 
-function fill(p, lang, done, pending) {
+function fill(p, lang, done, pending, guest) {
   p.lang = htmlLang(lang);
-  p.children[0].textContent = done.trimStart();
+  p.raw = (done + pending).trim(); // 学習表示ではピンインも要素に入るので、元の文を別に持つ
+  p.said = lang;
+  const study = !guest && prefs.study === 'on' && lang !== prefs.me && kits[lang] && done.trim(); // 学ぶのは相手の言語。相手に向けた欄には出さない
+  if (study) p.children[0].replaceChildren(...studyNodes(done.trimStart(), lang)); else p.children[0].textContent = done.trimStart();
   p.children[1].textContent = pending;
-  p.children[2].textContent = lang === 'zh' && prefs.pinyin === 'on' && toPinyin && done ? toPinyin(done.trim()) : '';
+  p.children[2].textContent = !study && lang === 'zh' && prefs.pinyin === 'on' && toPinyin && done ? toPinyin(done.trim()) : '';
+}
+// 学習表示：単語ごとに区切り、上に読み、下に難しさの色の線を付ける
+const READ_LANG = { zh: 'zh-Latn', ko: 'ko-Latn', ja: 'ja' };
+function studyNodes(text, lang) {
+  const kit = kits[lang], kept = memoWords();
+  return kit.tokens(text, lang, kit.dict, kit).map((x) => {
+    if (!x.w) return x.text;
+    const r = document.createElement('ruby'), base = document.createElement('span');
+    r.className = `w lv-${kit.band(lang, x)}${kept.has(`${lang}:${x.base || x.w}`) ? ' kept' : ''}${lang === 'en' || lang === 'ko' ? ' spaced' : ''}`;
+    r.word = x; r.tabIndex = 0; r.setAttribute('role', 'button');
+    base.textContent = x.w; // 線は文字のほうにだけ引く
+    r.append(base);
+    if (x.py) { const rt = document.createElement('rt'); rt.textContent = x.py; rt.lang = READ_LANG[lang]; r.append(rt); }
+    return r;
+  });
 }
 /* ---------- 話す人 ---------- */
 // Sonioxは声ごとに番号を付けるだけで、人数は指定できない。人数を決めたときは、
@@ -182,9 +202,13 @@ const LINE = '<span></span><span class="pending"></span><small lang="zh-Latn"></
 
 // 1つの欄。reader があれば「その人が読む言葉」だけを出す（対面用）。pick があれば、選ばれた発言だけを出す（言語別用）
 class Pane {
-  constructor(el, { reader, pick, latest } = {}) {
-    this.el = el; this.reader = reader; this.pick = pick; this.rows = new Map(); this.follow = true;
+  constructor(el, { reader, pick, latest, guest } = {}) {
+    this.el = el; this.reader = reader; this.pick = pick; this.guest = guest; this.rows = new Map(); this.follow = true;
     if (latest) latest.onclick = () => this.toEnd();
+    el.addEventListener('click', (e) => { // 学習表示の単語を押すと、意味を出す
+      const word = e.target.closest('ruby.w');
+      if (word && !String(getSelection()).trim()) openTip(word, word.closest('p'));
+    });
     el.addEventListener('scroll', () => {
       this.follow = el.scrollHeight - el.scrollTop - el.clientHeight < 60; // 上に戻って読んでいる間は追わない
       if (latest) latest.hidden = this.follow;
@@ -210,7 +234,7 @@ class Pane {
       const prev = segs[i - 1];
       const restart = !!s.speaker && !!prev && prev.epoch !== s.epoch; // つなぎ直すと、同じ人でも別の文字になりうる
       const who = s.speaker && (restart || !prev?.speaker || seat[i] !== seat[i - 1] || personOf(s) !== personOf(prev)) ? letter(seat[i]) : '';
-      const key = JSON.stringify([who, seat[i], restart, s.lang, s.o, s.no, s.t, s.nt, s.closed, s.done, now, reader, prefs.pinyin, !!toPinyin]);
+      const key = JSON.stringify([who, seat[i], restart, s.lang, s.o, s.no, s.t, s.nt, s.closed, s.done, now, reader, prefs.pinyin, !!toPinyin, prefs.study, prefs.me, Object.keys(kits).length, memoVersion]);
       if (r.key === key) return;
       r.key = key;
       const own = reader && s.lang === reader;
@@ -220,20 +244,21 @@ class Pane {
       mark.hidden = !who;
       if (who) { paintMark(mark, seat[i]); mark.setAttribute('aria-label', `話している人：${who}。変更する`); }
       if (reader) {
-        if (own || plain) fill(r.children[1], s.lang, s.o, s.no); else fill(r.children[1], to, s.t, s.nt);
+        if (own || plain) fill(r.children[1], s.lang, s.o, s.no, this.guest); else fill(r.children[1], to, s.t, s.nt, this.guest);
       } else {
         fill(r.children[1], s.lang, s.o, s.no);
         fill(r.children[2], to, s.t, s.nt);
       }
     });
     if (this.follow) this.toEnd();
+    placeTip();
   }
 }
 const isMine = (s) => { target(s); return s.lang === s.me; };
 const cards = [...document.querySelectorAll('.card')].map((el) => ({ el, mine: el.dataset.side === 'me', pick: (s) => isMine(s) === (el.dataset.side === 'me') }));
 const panes = [
   new Pane($('log'), { latest: $('latest') }),
-  new Pane($('paneTop'), { reader: () => prefs.partner }), new Pane($('paneBottom'), { reader: () => prefs.me }),
+  new Pane($('paneTop'), { reader: () => prefs.partner, guest: true }), new Pane($('paneBottom'), { reader: () => prefs.me }),
   ...cards.map(({ el, pick }) => new Pane(el.querySelector('.pane'), { pick, latest: el.querySelector('.to-latest') })),
 ];
 function render() {
@@ -503,7 +528,7 @@ async function start() {
     s.ctx.resume();
     s.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
     if (session !== s) return release(s);
-    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261227h');
+    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261230c');
     if (session !== s) return release(s);
     s.node = new AudioWorkletNode(s.ctx, 'pcm', { numberOfOutputs: 1 });
     s.node.port.onmessage = ({ data }) => {
@@ -639,7 +664,146 @@ async function copyText(segs) {
   catch { setMessage('コピーできませんでした。'); }
 }
 
-for (const d of [settings, $('langs'), $('person'), $('views')]) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
+/* ---------- 単語 ---------- */
+// 辞書と読みの道具は、学習表示を入れたときに、その言語の分だけ読み込む
+const kits = {}, kitLoads = {};
+let memoVersion = 0, wordView = { memo: false, line: '', lang: '', words: [] };
+const STUDY = ['zh', 'ja', 'en', 'ko'];
+const studyLangs = () => (prefs.partner === ANY ? STUDY : [prefs.partner]).filter((l) => l !== prefs.me && STUDY.includes(l));
+const loadWords = (lang) => (kitLoads[lang] ||= Promise.all([import('./words.js?v=20261230c'), import('./lookup.js?v=20261230c'), import(`./dict-${lang}.js?v=20261230c`), lang === 'zh' ? import('./vendor/pinyin-pro.mjs') : {}])
+  .then(([w, k, d, p]) => (kits[lang] = { ...w, ...k, dict: d.default, pinyin: p.pinyin }), (e) => { delete kitLoads[lang]; throw e; }));
+const memoId = (m) => `${m.lang || 'zh'}:${m.w}`;
+// メモには、活用・変化する前の形で入れる。読みもその形のものにする
+function baseRead(x, lang) {
+  if (!x.base) return x.py;
+  const read = kits[lang].dict[x.base]?.[2] || '';
+  return lang === 'ko' ? kits.ko.romanize(x.base) : read !== x.base ? read : '';
+}
+const memoItem = (x, lang, line) => ({ w: x.base || x.w, py: baseRead(x, lang), mean: x.mean, lv: x.lv, lang, s: x.s || line, at: Date.now(), ...(x.from && { from: x.from, meanLang: x.meanLang }) });
+function toggleMemo(x, lang, line) {
+  const item = x.lang ? x : memoItem(x, lang, line), now = readMemo();
+  saveMemo(now.some((m) => memoId(m) === memoId(item)) ? now.filter((m) => memoId(m) !== memoId(item)) : [...now, item]);
+}
+let memoCache = null; // 行を描くたびに保存先を読まないよう、覚えておく
+const readMemo = () => { try { return (memoCache ||= JSON.parse(localStorage.getItem('vocab')) || []); } catch { return (memoCache = []); } };
+const memoWords = () => new Set(readMemo().map(memoId));
+function saveMemo(list) { memoVersion++; memoCache = list; try { localStorage.setItem('vocab', JSON.stringify(list)); } catch { setMessage('単語メモを保存できませんでした。'); } }
+async function openWords(line, lang) { // line が空なら、単語メモを開く
+  try {
+    const kit = line && await loadWords(lang);
+    wordView = { memo: !line, line, lang, words: line ? kit.lookup(line, lang, kit.dict, kit) : [] };
+  } catch (e) { console.error(e); return setMessage('単語の辞書を読み込めませんでした。'); }
+  paintWords();
+  if (!$('words').open) $('words').showModal();
+  // 意味のない語は、端末の中の公開辞書で補う（ネットの辞書は、単語を押したときだけ引く）
+  const { words } = wordView, none = words.filter((x) => !x.mean);
+  if (!none.length) return;
+  await Promise.all(none.map(async (x) => { const hit = await kits[lang].openLookup(x.base || x.w, lang).catch(() => null); if (hit) setMean(x, hit); }));
+  if (wordView.words === words && !wordView.memo) paintWords();
+}
+const setMean = (x, hit) => { x.mean = hit.mean; x.meanLang = hit.lang; x.from = hit.from; };
+const levelOf = (lang, lv) => kits[lang]?.levelLabel(lang, lv) || '';
+function paintWords() {
+  const memo = readMemo(), saved = memoWords(), { line, lang } = wordView;
+  const list = wordView.memo ? [...memo].reverse() : wordView.words.map((x) => memoItem(x, lang, line));
+  $('wordsTitle').textContent = wordView.memo ? `単語メモ（${memo.length}語）` : 'この文の単語';
+  $('wordsLine').textContent = wordView.memo ? '' : line;
+  $('wordsLine').lang = htmlLang(lang);
+  $('wordsNote').textContent = wordView.memo
+    ? (memo.length ? '押すとメモから外します。' : 'まだありません。学習表示で単語を押すと、ここに入れられます。')
+    : list.length ? '単語を押すと、単語メモに入れます。意味は辞書のもので（AIが作った下書きを含む）、文脈に合わないことがあります。' : 'この文には、単語が見つかりませんでした。';
+  $('memoCopy').disabled = !memo.length;
+  $('memoOpen').textContent = wordView.memo ? 'この文に戻る' : `単語メモ（${memo.length}語）`;
+  $('memoOpen').hidden = wordView.memo && !line;
+  $('wordsList').replaceChildren(...list.map((m) => {
+    const li = document.createElement('li'), b = document.createElement('button'), l = m.lang || 'zh';
+    b.type = 'button';
+    b.setAttribute('aria-pressed', saved.has(memoId(m)));
+    const add = (tag, text, tagLang) => { const el = document.createElement(tag); el.textContent = text; if (tagLang) el.lang = tagLang; b.append(el); };
+    add('strong', m.w, htmlLang(l));
+    if (m.py) add('span', m.py, READ_LANG[l]);
+    if (levelOf(l, m.lv)) add('em', levelOf(l, m.lv));
+    add('p', m.mean ?? m.ja ?? '', m.meanLang || (l === 'ja' ? 'zh-Hans' : 'ja'));
+    if (!(m.mean ?? m.ja)) b.lastChild.textContent = '（意味は未収録）';
+    b.onclick = () => { toggleMemo(m); paintWords(); render(); };
+    li.append(b);
+    return li;
+  }));
+}
+// 学習表示で単語を押したときの小さな吹き出し
+let tipFor = null;
+function openTip(el, p) {
+  const x = el.word, lang = p.said, item = memoItem(x, lang, p.raw);
+  tipFor = { x, lang, line: p.raw, el, p };
+  $('tipWord').textContent = x.w; $('tipWord').lang = htmlLang(lang);
+  $('tipBase').textContent = x.base ? `← ${x.base}` : ''; $('tipBase').lang = htmlLang(lang); // 活用・変化する前の形
+  $('tipRead').textContent = x.py; $('tipRead').lang = READ_LANG[lang] || '';
+  $('tipLevel').textContent = levelOf(lang, x.lv); $('tipLevel').hidden = !x.lv;
+  $('tipKeep').textContent = memoWords().has(memoId(item)) ? '単語メモから外す' : '単語メモに入れる';
+  $('tip').hidden = false;
+  paintMean('');
+  if (!x.mean || x.from) searchMean(tipFor);
+}
+function paintMean(note) {
+  const { x, lang } = tipFor;
+  $('tipJa').textContent = x.mean || (note ? '' : '（意味は未収録）'); $('tipJa').lang = !x.mean ? 'ja' : x.meanLang || (lang === 'ja' ? 'zh-Hans' : 'ja');
+  $('tipFrom').textContent = [x.from && `出典：${x.from}`, note].filter(Boolean).join('　');
+  placeTip();
+}
+// 学習用の辞書に意味がない語：端末の中の公開辞書 → ネットの辞書の順に調べる
+async function searchMean(tip) {
+  const { x, lang } = tip, w = x.base || x.w, kit = kits[lang];
+  const show = (note) => { if (tipFor === tip) paintMean(note); };
+  const use = (hit) => {
+    const old = x.mean, id = memoId({ lang, w }), memo = readMemo();
+    setMean(x, hit);
+    // 調べ終わる前にメモへ入れていたら、メモの意味も差し替える
+    if (memo.some((m) => memoId(m) === id && (m.mean || '') === old && m.mean !== hit.mean)) saveMemo(memo.map((m) => (memoId(m) === id && (m.mean || '') === old ? { ...m, mean: hit.mean, from: hit.from, meanLang: hit.lang } : m)));
+  };
+  if (x.from === 'Wiktionary') return;
+  show('調べています…');
+  if (!x.mean) { const hit = await kit.openLookup(w, lang).catch((e) => { console.warn(e); return null; }); if (hit) { use(hit); show(lang === 'en' ? '' : '調べています…'); } }
+  if (x.mean && lang === 'en') return show(''); // 英語は、公開辞書の意味が日本語なので足りる
+  try { const hit = await kit.netLookup(w, lang); if (hit) use(hit); show(''); } catch (e) { console.warn(e); show('ネットの辞書につながりませんでした'); }
+}
+// 新しい文が来て画面が動いても、押した単語のそばに付いていく。単語が画面の外へ出たら閉じる
+function placeTip() {
+  if (!tipFor) return;
+  const tip = $('tip'), { el } = tipFor;
+  let at = el;
+  if (!el.isConnected) { // 行が描き直されたら、同じ位置の単語を探す
+    at = [...tipFor.p.querySelectorAll('ruby.w')].find((r) => r.word.w === tipFor.x.w && r.word.at === tipFor.x.at);
+    if (!at) return closeTip();
+    tipFor.el = at;
+  }
+  const r = at.getBoundingClientRect(), box = at.closest('.pane, #log')?.getBoundingClientRect() || { top: 0, bottom: innerHeight };
+  if (r.bottom < box.top || r.top > box.bottom) return closeTip();
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = `${Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
+  tip.style.top = `${r.bottom + h + 12 < innerHeight ? r.bottom + 6 : Math.max(8, r.top - h - 6)}px`;
+}
+function closeTip() { $('tip').hidden = true; tipFor = null; }
+$('tipKeep').addEventListener('click', () => { toggleMemo(tipFor.x, tipFor.lang, tipFor.line); closeTip(); render(); });
+$('tipAll').addEventListener('click', () => { const { line, lang } = tipFor; closeTip(); openWords(line, lang); });
+$('memoShow').addEventListener('click', () => { settings.close(); openWords(''); });
+document.addEventListener('click', (e) => { if (!e.target.closest('#tip, ruby.w')) closeTip(); });
+document.addEventListener('scroll', placeTip, { capture: true, passive: true });
+window.addEventListener('resize', placeTip);
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeTip();
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.matches?.('ruby.w')) { e.preventDefault(); e.target.click(); }
+});
+$('memoOpen').addEventListener('click', () => { wordView.memo = !wordView.memo; paintWords(); });
+$('memoCopy').addEventListener('click', async () => {
+  const memo = readMemo();
+  if (!memo.length) return;
+  // 表計算や単語帳アプリに貼れるよう、タブ区切りにする
+  try { await navigator.clipboard.writeText(memo.map((m) => [m.w, m.py, m.mean ?? m.ja, m.s].join('\t')).join('\n')); $('memoCopy').textContent = 'コピーしました'; }
+  catch { $('memoCopy').textContent = 'コピーできませんでした'; }
+  setTimeout(() => { $('memoCopy').textContent = 'メモをコピー'; }, 2000);
+});
+
+for (const d of [settings, $('langs'), $('person'), $('views'), $('words')]) d.addEventListener('click', (e) => { if (e.target === d) d.close(); });
 
 applyPrefs();
 showUsage();

@@ -2,7 +2,7 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src wss://stt-rt.soniox.com; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src wss://stt-rt.soniox.com https://ja.wiktionary.org https://zh.wiktionary.org; img-src 'self' data:; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex, nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -16,7 +16,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
 <link rel="icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css?v=20261227h">
+<link rel="stylesheet" href="./style.css?v=20261230c">
 </head>
 <body>
 <header>
@@ -85,6 +85,7 @@
     <fieldset><legend>ほかのアプリを開いたとき・画面を消したとき</legend><div class="seg-ctl"><label><input type="radio" name="away" value="off"><span>停止する</span></label><label><input type="radio" name="away" value="on"><span>聞き取りを続ける</span></label></div><p class="note">iPhoneのSafariでは、「続ける」にしてもマイクが止まることがあります。</p></fieldset>
     <fieldset><legend>原文</legend><div class="seg-ctl"><label><input type="radio" name="source" value="on"><span>表示する</span></label><label><input type="radio" name="source" value="off"><span>訳だけ</span></label></div></fieldset>
     <fieldset><legend>中国語のピンイン</legend><div class="seg-ctl"><label><input type="radio" name="pinyin" value="on"><span>表示する</span></label><label><input type="radio" name="pinyin" value="off"><span>なし</span></label></div></fieldset>
+    <fieldset><legend>相手の言語の学習表示</legend><div class="seg-ctl"><label><input type="radio" name="study" value="on"><span>表示する</span></label><label><input type="radio" name="study" value="off"><span>なし</span></label></div><p class="note">相手の言語を単語ごとに区切り、上に読みを出します。単語を押すと意味が出て、単語メモに入れられます。中国語・英語・韓国語は日本語で、日本語は中国語で意味が出ます。線の色は難しさです。学習用の辞書に意味がない単語は、押したときにその単語だけをネットの辞書（Wiktionary）に送って調べます。辞書の出典：CC-CEDICT・JMdict（CC BY-SA 4.0）、EJDict、Wiktionary（CC BY-SA）。</p><p class="note legend"><span class="lv-low">初級</span><span class="lv-mid">中級</span><span class="lv-high">上級</span><span class="lv-none">学習用の辞書にない語</span></p><button id="memoShow" type="button">単語メモを見る</button></fieldset>
     <fieldset><legend>読み上げボタンで読む訳</legend><div class="seg-ctl"><label><input type="radio" name="speak" value="partner"><span>相手の言語</span></label><label><input type="radio" name="speak" value="me"><span>自分の言語</span></label><label><input type="radio" name="speak" value="both"><span>両方</span></label></div></fieldset>
     <label class="tall">人名・専門用語（1行に1つ。次の開始から有効）
       <textarea id="terms" rows="3"></textarea></label>
@@ -100,6 +101,21 @@
   <div id="personList"></div>
   <form method="dialog"><button type="submit">閉じる</button></form>
 </dialog>
+<dialog id="words" class="sheet" aria-labelledby="wordsTitle">
+  <h2 id="wordsTitle"></h2>
+  <p id="wordsLine" lang="zh-Hans"></p>
+  <ul id="wordsList"></ul>
+  <p id="wordsNote" class="note"></p>
+  <div class="two"><button id="memoOpen" type="button"></button><button id="memoCopy" type="button">メモをコピー</button></div>
+  <form method="dialog"><button type="submit">閉じる</button></form>
+</dialog>
+<div id="tip" role="dialog" aria-label="単語の意味" hidden>
+  <p><strong id="tipWord"></strong><span id="tipRead"></span><em id="tipLevel"></em></p>
+  <p id="tipBase" class="note"></p>
+  <p id="tipJa"></p>
+  <p id="tipFrom" class="note"></p>
+  <div><button id="tipKeep" type="button"></button><button id="tipAll" type="button">文の単語をすべて見る</button></div>
+</div>
 <dialog id="gate">
   <form method="dialog">
     <label for="pass">SonioxのAPIキー</label>
@@ -109,6 +125,6 @@
     <button type="submit">保存する</button>
   </form>
 </dialog>
-<script type="module" src="./app.js?v=20261227h"></script>
+<script type="module" src="./app.js?v=20261230c"></script>
 </body>
 </html>

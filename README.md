@@ -21,6 +21,7 @@
 ## データの扱い
 
 - キー、表示設定、登録した用語は、その端末のブラウザにだけ保存する。コードには含めない。
+- 学習表示で、学習用の辞書に意味がない単語を押したときだけ、その単語をWiktionaryへ送る。会話の文は送らない。
 - 音声と用語はSonioxへ直接送る。会話の文字は保存せず、ページを閉じると消える。
 - 端末をなくしたときは、Sonioxの管理画面でキーを削除する。
 
@@ -29,5 +30,7 @@
 - `docs/app.js`：録音、接続、表示、読み上げ
 - `docs/transcript.js`：原文と訳文の振り分け
 - `docs/worklet.js`：音声の変換（16kHz PCM）
+- `docs/lookup.js`：学習用の辞書にない単語を、公開辞書とWiktionaryで調べる
+- `docs/open/`：公開辞書（出典と利用条件は `docs/open/LICENSE.txt`）
 - `docs/vendor/pinyin-pro.mjs`：ピンイン変換（pinyin-pro 3.29.5、MIT）
 - 更新するときは、`docs/index.html` と `docs/app.js` にある `?v=` の値を全部そろえて変える（端末に古い部品が残るのを防ぐ）。

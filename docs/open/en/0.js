@@ -1,0 +1,2 @@
+// tools/build_open_dict.py が作るファイル。出典は open/LICENSE.txt
+export default {"bbb":"Better Business Bureau 商務改善協会","bbc":"British Broadcasting Corporation 英国放送協会","bbl":"barrel","dd":"dishonorable discharge","ddt":"ディーディーティー(殺虫剤の一種)","ff":"fortissimo","llama":"ラマ(南米産ラクダの一種;その毛は織物の材料となる)","llano":"(中南米諸国の)樹木のほとんどない大草原","nne":"north-northeast","nnw":"north-northwest","ppm":"parts per million","rr":"railroad","tt":"teetotal; teetotaller; tuberculin-tested","zzz":"グーグー(いびきの音)"};
