@@ -16,7 +16,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
 <link rel="icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css?v=20261231d">
+<link rel="stylesheet" href="./style.css?v=20261231e">
 </head>
 <body>
 <header>
@@ -55,7 +55,7 @@
 <section id="paneBottom" class="pane" hidden></section>
 
 <dialog id="langs" class="sheet" aria-labelledby="langsTitle">
-  <h2 id="langsTitle">話す言語</h2>
+  <h2 id="langsTitle" tabindex="-1" autofocus>話す言語</h2>
   <div class="cols">
     <h3 id="meTitle">自分</h3>
     <button id="swap" type="button" aria-label="自分と相手の言語を入れ替える"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 8h15m-4-4l4 4-4 4M20 16H5m4-4l-4 4 4 4"/></svg></button>
@@ -67,7 +67,7 @@
 </dialog>
 
 <dialog id="views" class="sheet" aria-labelledby="viewsTitle">
-  <h2 id="viewsTitle">表示のしかた</h2>
+  <h2 id="viewsTitle" tabindex="-1" autofocus>表示のしかた</h2>
   <div class="choices">
     <button type="button" data-view="list"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 10h11M4 15h16M4 19h11"/></svg><span><strong>上下</strong>原文の下に訳</span></button>
     <button type="button" data-view="split"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M12 5v14M6 10h3M15 10h3M6 14h3M15 14h3"/></svg><span><strong>左右</strong>言語ごとに左右の列。横向きに向いています</span></button>
@@ -78,7 +78,7 @@
 </dialog>
 
 <dialog id="settings" class="sheet" aria-labelledby="setTitle">
-  <h2 id="setTitle">設定</h2>
+  <h2 id="setTitle" tabindex="-1" autofocus>設定</h2>
   <form method="dialog">
     <fieldset><legend>文字の大きさ</legend><div class="size"><button id="smaller" type="button" aria-label="文字を小さく">A−</button><output id="sample">你好 こんにちは</output><button id="larger" type="button" aria-label="文字を大きく">A+</button></div></fieldset>
     <fieldset><legend>話す人を声で分ける（人数）</legend><div class="seg-ctl who"><label><input type="radio" name="who" value="off"><span>なし</span></label><label><input type="radio" name="who" value="auto"><span>自動</span></label><label><input type="radio" name="who" value="2"><span>2人</span></label><label><input type="radio" name="who" value="3"><span>3人</span></label><label><input type="radio" name="who" value="4"><span>4人</span></label><label><input type="radio" name="who" value="5"><span>5人</span></label><label><input type="radio" name="who" value="6"><span>6人</span></label></div><p id="found" class="note"></p></fieldset>
@@ -96,13 +96,13 @@
   </form>
 </dialog>
 <dialog id="person" class="sheet" aria-labelledby="personTitle">
-  <h2 id="personTitle"></h2>
+  <h2 id="personTitle" tabindex="-1" autofocus></h2>
   <p id="personNote" class="note"></p>
   <div id="personList"></div>
   <form method="dialog"><button type="submit">閉じる</button></form>
 </dialog>
 <dialog id="words" class="sheet" aria-labelledby="wordsTitle">
-  <h2 id="wordsTitle"></h2>
+  <h2 id="wordsTitle" tabindex="-1" autofocus></h2>
   <p id="wordsLine" lang="zh-Hans"></p>
   <ul id="wordsList"></ul>
   <p id="wordsNote" class="note"></p>
@@ -125,6 +125,6 @@
     <button type="submit">保存する</button>
   </form>
 </dialog>
-<script type="module" src="./app.js?v=20261231d"></script>
+<script type="module" src="./app.js?v=20261231e"></script>
 </body>
 </html>

@@ -1,7 +1,7 @@
 // 学習用の辞書（dict-*.js）に意味がない単語を調べる。
 //   1. 端末に配る公開辞書（open/）… 意味は、英語の単語なら日本語、中国語・日本語の単語なら英語
 //   2. ネットの辞書（Wiktionary）… 押した単語だけを送る。会話の文は送らない
-import { candidates } from './words.js?v=20261231d';
+import { candidates } from './words.js?v=20261231e';
 
 const OPEN = { zh: 'CC-CEDICT', en: 'EJDict', ja: 'JMdict' };
 const OPEN_LANG = { zh: 'en', en: 'ja', ja: 'en' };
@@ -11,7 +11,7 @@ export const shardOf = (w) => (w.charCodeAt(0) * 31 + (w.charCodeAt(1) || 0)) % 
 export async function openLookup(w, lang) {
   if (!OPEN[lang]) return null;
   for (const c of candidates(w, lang)) {
-    const { default: part } = await import(`./open/${lang}/${shardOf(c)}.js?v=20261231d`);
+    const { default: part } = await import(`./open/${lang}/${shardOf(c)}.js?v=20261231e`);
     if (Object.hasOwn(part, c)) return { mean: named(c, w, part[c]), from: OPEN[lang], lang: OPEN_LANG[lang] };
   }
   return null;
