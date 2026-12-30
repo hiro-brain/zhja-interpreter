@@ -13,7 +13,7 @@
   }
 }
 * { box-sizing: border-box; }
-[hidden] { display: none !important; }
+[hidden], .native .web-only { display: none !important; }
 html, body { height: 100%; margin: 0; }
 body {
   display: flex; flex-direction: column; height: 100dvh; position: relative; background: var(--bg); color: var(--ink);
@@ -33,7 +33,7 @@ header { display: flex; justify-content: space-between; gap: 8px; padding: calc(
 #langOpen svg { width: 18px; }
 #open { background: none; }
 
-.pane { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 24px; overscroll-behavior: contain; }
+.pane { flex: 1; min-height: 0; overflow-y: auto; padding: 0 16px 24px; overscroll-behavior: contain; contain: content; } /* contain：ボタンの輪が動くたびに、長い会話の欄まで描き直さないように */
 #empty { color: var(--sub); padding: 24px 0; display: grid; gap: 12px; font-size: 17px; }
 .seg { padding: min(10px, calc(var(--size) * .4)) 0; overflow-wrap: anywhere; opacity: .7; }
 .seg.now { opacity: 1; }

@@ -16,7 +16,7 @@
 <link rel="manifest" href="./manifest.webmanifest">
 <link rel="apple-touch-icon" href="./icon.png">
 <link rel="icon" href="./icon.png">
-<link rel="stylesheet" href="./style.css?v=20261230c">
+<link rel="stylesheet" href="./style.css?v=20261231b">
 </head>
 <body>
 <header>
@@ -82,7 +82,7 @@
   <form method="dialog">
     <fieldset><legend>文字の大きさ</legend><div class="size"><button id="smaller" type="button" aria-label="文字を小さく">A−</button><output id="sample">你好 こんにちは</output><button id="larger" type="button" aria-label="文字を大きく">A+</button></div></fieldset>
     <fieldset><legend>話す人を声で分ける（人数）</legend><div class="seg-ctl who"><label><input type="radio" name="who" value="off"><span>なし</span></label><label><input type="radio" name="who" value="auto"><span>自動</span></label><label><input type="radio" name="who" value="2"><span>2人</span></label><label><input type="radio" name="who" value="3"><span>3人</span></label><label><input type="radio" name="who" value="4"><span>4人</span></label><label><input type="radio" name="who" value="5"><span>5人</span></label><label><input type="radio" name="who" value="6"><span>6人</span></label></div><p id="found" class="note"></p></fieldset>
-    <fieldset><legend>ほかのアプリを開いたとき・画面を消したとき</legend><div class="seg-ctl"><label><input type="radio" name="away" value="off"><span>停止する</span></label><label><input type="radio" name="away" value="on"><span>聞き取りを続ける</span></label></div><p class="note">iPhoneのSafariでは、「続ける」にしてもマイクが止まることがあります。</p></fieldset>
+    <fieldset><legend>ほかのアプリを開いたとき・画面を消したとき</legend><div class="seg-ctl"><label><input type="radio" name="away" value="off"><span>停止する</span></label><label><input type="radio" name="away" value="on"><span>聞き取りを続ける</span></label></div><p class="note web-only">iPhoneのSafariでは、「続ける」にしてもマイクが止まることがあります。</p></fieldset>
     <fieldset><legend>原文</legend><div class="seg-ctl"><label><input type="radio" name="source" value="on"><span>表示する</span></label><label><input type="radio" name="source" value="off"><span>訳だけ</span></label></div></fieldset>
     <fieldset><legend>中国語のピンイン</legend><div class="seg-ctl"><label><input type="radio" name="pinyin" value="on"><span>表示する</span></label><label><input type="radio" name="pinyin" value="off"><span>なし</span></label></div></fieldset>
     <fieldset><legend>相手の言語の学習表示</legend><div class="seg-ctl"><label><input type="radio" name="study" value="on"><span>表示する</span></label><label><input type="radio" name="study" value="off"><span>なし</span></label></div><p class="note">相手の言語を単語ごとに区切り、上に読みを出します。単語を押すと意味が出て、単語メモに入れられます。中国語・英語・韓国語は日本語で、日本語は中国語で意味が出ます。線の色は難しさです。学習用の辞書に意味がない単語は、押したときにその単語だけをネットの辞書（Wiktionary）に送って調べます。辞書の出典：CC-CEDICT・JMdict（CC BY-SA 4.0）、EJDict、Wiktionary（CC BY-SA）。</p><p class="note legend"><span class="lv-low">初級</span><span class="lv-mid">中級</span><span class="lv-high">上級</span><span class="lv-none">学習用の辞書にない語</span></p><button id="memoShow" type="button">単語メモを見る</button></fieldset>
@@ -125,6 +125,6 @@
     <button type="submit">保存する</button>
   </form>
 </dialog>
-<script type="module" src="./app.js?v=20261230c"></script>
+<script type="module" src="./app.js?v=20261231b"></script>
 </body>
 </html>

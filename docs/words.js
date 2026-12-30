@@ -73,15 +73,17 @@ function zhWords(text, dict, { pinyin }) {
   let n = 0;
   for (const ch of text) { for (let k = 0; k < ch.length; k++) index.push(n); n++; }
   const out = split(text, dict).map(({ w, at }) => {
-    const [lv = 0, mean = '', py = ''] = entry(dict, w) || [];
-    return { w, at, lv, mean, known: !!entry(dict, w), py: py || joinPinyin(read.slice(index[at], index[at] + [...w].length)) };
+    return { w, at, py: joinPinyin(read.slice(index[at], index[at] + [...w].length)) };
   });
-  // 1文字の「得」は読み分けを誤りやすい。動詞などの直後なら de、代名詞や文頭の直後で次に語が続くなら děi
   out.forEach((x, i) => {
-    if (x.w !== '得') return;
     const prev = out[i - 1], next = out[i + 1];
     const after = prev && prev.at + prev.w.length === x.at, before = next && x.at + 1 === next.at;
-    if (after && !LEAD.includes(prev.w)) x.py = 'de'; else if (before) x.py = 'děi';
+    // 1文字の「得」は読み分けを誤りやすい。動詞などの直後なら de、代名詞や文頭の直後で次に語が続くなら děi
+    if (x.w === '得' && x.py !== 'děi') { if (after && !LEAD.includes(prev.w)) x.py = 'de'; else if (before) x.py = 'děi'; }
+    if (x.w === '地' && after && before && prev.w.length > 1) x.py = 'de'; // 高兴地说
+    // 読みで意味が変わる字は、読みを付けた見出し（只zhī）を先に見る
+    const e = entry(dict, x.w + x.py) || entry(dict, x.w), [lv = 0, mean = '', py = ''] = e || [];
+    Object.assign(x, { lv, mean, known: !!e, py: (!entry(dict, x.w + x.py) && py) || x.py });
   });
   return out;
 }
@@ -134,10 +136,48 @@ function jaSurfaces(dict) {
   return map;
 }
 
+// 数字に付く 月・日・時・人・年・分 は、数字ごと1つの語として読む（3月 さんがつ、8日 ようか、2時間 にじかん）
+const NUM = /^([0-9０-９]+|[一二三四五六七八九十百千万]+)([かヶカヵケ]月|日間?|時間?|年間?|分間?(?!の)|分の(?=[0-9０-９一二三四五六七八九十])|月|人)/;
+const ONES = ['', 'いち', 'に', 'さん', 'よん', 'ご', 'ろく', 'なな', 'はち', 'きゅう'];
+const DAYS = { 1: 'ついたち', 2: 'ふつか', 3: 'みっか', 4: 'よっか', 5: 'いつか', 6: 'むいか', 7: 'なのか', 8: 'ようか', 9: 'ここのか', 10: 'とおか', 14: 'じゅうよっか', 20: 'はつか', 24: 'にじゅうよっか' };
+const COUNT = { // [読み, 数字の最後の音の変わり方, 意味（中国語）, 数字と合わせて読む上限]
+  月: ['がつ', { 4: 'し', 7: 'しち', 9: 'く' }, '月', 12], 日: ['にち', { 7: 'しち', 9: 'く' }, '号', 31], 時: ['じ', { 4: 'よ', 7: 'しち', 9: 'く' }, '点', 24], 年: ['ねん', { 4: 'よ' }, '年', 99],
+  分: ['ふん', { 1: 'いっ', 6: 'ろっ', 8: 'はっ', 0: 'じゅっ' }, '分钟', 59], 人: ['にん', { 4: 'よ' }, '个人', 99], 月間: ['かげつ', { 1: 'いっ', 6: 'ろっ', 8: 'はっ', 0: 'じゅっ' }, '个月', 99],
+};
+const kanjiNumber = (s) => { if (/[百千万]/.test(s)) return 0; const [a, b] = s.includes('十') ? s.split('十') : ['', s], d = (c) => '一二三四五六七八九'.indexOf(c) + 1; return s.includes('十') ? (a ? d(a) : 1) * 10 + (b ? d(b) : 0) : s.length === 1 ? d(b) : 0; };
+function jaCount(text, i, map) {
+  const m = !/[0-9０-９一二三四五六七八九十百千万第]/.test(text[i - 1] || '') && NUM.exec(text.slice(i, i + 12));
+  if (!m) return null;
+  if (m[2] === '分の') return { w: '分', at: i + m[1].length, py: 'ぶん', mean: '分之' }; // 3分の1
+  const [w, num, tail] = m, digits = num.normalize('NFKC'), n = /^\d+$/.test(digits) ? Number(digits) : kanjiNumber(num);
+  if (!/^\d/.test(digits) && map.has(w)) return null; // 一人・二人・十分など、辞書にある語はそのまま引く
+  const kind = tail.endsWith('月') && tail.length > 1 ? '月間' : tail[0], span = tail.length > 1 && kind !== '月間' ? 'かん' : '', [read, change, zh, max] = COUNT[kind];
+  const put = kind === '分' && /[1346890]/.test(digits.at(-1)) ? 'ぷん' : read, mean = span ? { 日: '天', 時: '个小时', 年: '年', 分: '分钟' }[kind] : zh;
+  if (!n || n > max) return n || !/^\d/.test(digits) || digits.length > 1 ? { w: tail, at: i + num.length, py: put + span, mean } : null; // 大きい数は、数字の読みを付けない
+  const one = n % 10, ten = Math.floor(n / 10), tens = ten ? `${ten > 1 ? ONES[ten] : ''}じゅう` : '';
+  let py = one || !change[0] ? tens + (change[one] || ONES[one]) + put : tens.slice(0, -3) + change[0] + put;
+  if (kind === '人' && n < 3) py = ['', 'ひとり', 'ふたり'][n];
+  if (kind === '日' && DAYS[n] && !(n === 1 && span)) py = DAYS[n];
+  return { w, at: i, py: py + span, mean: `${n}${mean}` };
+}
+
 function jaWords(text, dict) {
   const map = jaSurfaces(dict), out = [];
   for (let i = 0; i < text.length;) {
+    const count = jaCount(text, i, map);
+    if (count) { // 数字の読みを付けないときは、数字を飛ばして、後ろの字だけを語にする
+      out.push({ lv: 1, known: true, base: '', ...count });
+      i = count.at + count.w.length;
+      continue;
+    }
+    const last = out.at(-1), voiced = { で: 'て', だ: 'た' }[text[i]];
+    if (voiced && last?.base && last.at + last.w.length === i && /[んい]$/.test(last.w) && /[ぬぶむぐ]$/.test(last.base) && dict[voiced]) { // 住んで・読んだ：て・た が濁ったもの
+      out.push({ w: text[i], at: i, base: '', lv: dict[voiced][0], mean: dict[voiced][1], known: true, py: '' });
+      i++;
+      continue;
+    }
     let n = Math.min(JA_MAX, text.length - i), hit = null;
+    if (/^[てで]いただ([くきいこ]|け[まるれたてばそ]|けな[いかくけ])/.test(text.slice(i, i + 6))) n = 1; // 見て｜いただけますか（ていた｜だけ ではない）
     for (; n > 0 && !(hit = map.get(text.slice(i, i + n))); n--);
     if (!hit) { // 辞書にない漢字・カタカナの続きは、1つの語として出す。ひらがな・記号はそのまま
       const kind = KANJI.test(text[i]) ? KANJI : KATAKANA.test(text[i]) ? KATAKANA : null;
@@ -157,15 +197,39 @@ function jaWords(text, dict) {
 }
 
 /* ---------- 英語 ---------- */
-const EN_TAILS = [["n't", ''], ["'s", ''], ["'ve", ''], ["'ll", ''], ["'re", ''], ["'d", ''], ["'m", ''], ['ies', 'y'], ['ied', 'y'], ['es', ''], ['s', ''], ['ed', ''], ['d', ''], ['ing', ''], ['ing', 'e'], ['er', ''], ['r', ''], ['est', ''], ['st', ''], ['ly', '']];
+// 活用や変化の元にならない語。us + ed で used、to + es で toes のように、たまたま同じつづりになる
+const EN_FIXED = new Set('a an the i me my we us our you he him his she her it its they them in on at to of off by for from with up out over under and or but so as if than that this no not nor yes be am is are was were can could will would shall should may might must some any all every how who what when where why then there here even ever just now too very one these those more mine'.split(' '));
+const EN_LY = new Set(['hardly', 'lately', 'nearly', 'shortly', 'likely', 'barely', 'only']); // 〜ly を外すと、意味が変わる語
+const isAdjective = (e) => !!e && e[1].split(/[・／]/).some((m) => /[いなの]$/.test(m)); // 意味が「〜い・〜な・〜の」で終わる
+// ing・ed・er を外した残りから、元の形の候補を作る
+function enVerb(s) {
+  if (!/[aeiouy]/.test(s)) return []; // king・red
+  if (/^[^aeiou]y$/.test(s)) return [`${s[0]}ie`, s]; // lying → lie
+  if (/([^aeiou])\1$/.test(s)) return /(^|[^aeiou]|qu)[aeiou](.)\2$/.test(s) ? [s, s.slice(0, -1)] : [s]; // called → call、stopped → stop
+  if (/^[^aeiou]*[aeiou][^aeiouwxy]$/.test(s)) return [`${s}e`]; // noted → note。not が元なら notted になる
+  if (/ee$/.test(s)) return [s];
+  return [s, `${s}e`];
+}
+// 語尾を外した形を、もっともらしい順に返す。[形, 比較級か]
+function enStems(w) {
+  const cut = (tail) => (w.endsWith(tail) && w.length - tail.length > 1 ? w.slice(0, -tail.length) : ''), out = [];
+  for (const t of ["n't", "'s", "'ve", "'ll", "'re", "'d", "'m"]) if (cut(t)) return [[cut(t)]];
+  const add = (list, more) => { for (const c of list) if (c.length > 1 && !EN_FIXED.has(c)) out.push([c, more]); };
+  for (const t of ['ies', 'ied']) if (cut(t)) add([`${cut(t)}y`]);
+  if (/([sxzo]|[cs]h)$/.test(cut('es'))) add([cut('es')]);
+  if (/[^s]$/.test(cut('s'))) add([cut('s')]);
+  if (cut('ing')) add(enVerb(cut('ing')));
+  if (/[^e]$/.test(cut('ed'))) add(enVerb(cut('ed'))); // seed・feed は別の語
+  if (/(agree|free|guarantee)$/.test(cut('d'))) add([cut('d')]);
+  for (const t of ['ier', 'iest']) if (cut(t)) add([`${cut(t)}y`], true);
+  for (const t of ['er', 'est']) if (/[^e]$/.test(cut(t))) add(enVerb(cut(t)), true);
+  if (!EN_LY.has(w)) { if (cut('ily')) add([`${cut('ily')}y`]); if (cut('bly')) add([`${cut('bly')}ble`]); if (cut('ly')) add([cut('ly')]); }
+  return out;
+}
 function enBase(w, dict) {
   if (entry(dict, w)) return w;
-  for (const [tail, put] of EN_TAILS) {
-    if (!w.endsWith(tail) || w.length - tail.length < 2) continue;
-    const stem = w.slice(0, -tail.length);
-    for (const c of [stem + put, /(.)\1$/.test(stem) ? stem.slice(0, -1) : '']) if (c && entry(dict, c)) return c; // stopped → stop
-  }
-  return '';
+  // er・est は、形容詞のときだけ外す。corner・sweater のような語は、公開の辞書で引く
+  return enStems(w).find(([c, more]) => entry(dict, c) && (!more || isAdjective(dict[c])))?.[0] || '';
 }
 function enWords(text, dict) {
   return segments('en', text).filter((p) => p.isWordLike && /\p{Script=Latin}/u.test(p.segment)).map((p) => {
@@ -181,16 +245,32 @@ const KO_ENDINGS = ['겠습니다', '었습니다', '았습니다', '였습니�
 const syl = (ch) => { const c = ch.charCodeAt(0) - 0xac00; return c >= 0 && c < 11172 ? [Math.floor(c / 588), Math.floor(c / 28) % 21, c % 28] : null; };
 const noFinal = (ch) => { const s = syl(ch); return s ? String.fromCharCode(0xac00 + (s[0] * 21 + s[1]) * 28) : ch; };
 
+// 縮んだ形を戻す：와（오＋아）、봤（보＋았）、마셔（마시＋어）、해（하＋여）、추워（춥＋어）
+const KO_OPEN = { 0: [0, 18], 1: [0], 4: [4, 18], 6: [20, 6], 9: [8], 10: [11], 14: [13] }; // 縮んだ母音 → 元の母音
+const KO_PAST = ['습니다', '습니까', '어요', '는데', '지만', '으면', '네요', '다', '어', '고', '던', '을', '지', '죠'], KO_NOW = ['요', '서', '도', '야', ''];
+function koShort(w, verb) {
+  for (const [tails, final] of [[KO_PAST, 20], [KO_NOW, 0]]) {
+    for (const t of tails) {
+      const x = w.endsWith(t) ? w.slice(0, w.length - t.length) : '', s = x && syl(x.at(-1));
+      if (!s || s[2] !== final) continue;
+      const head = x.slice(0, -1), before = head && syl(head.at(-1));
+      if (s[0] === 11 && (s[1] === 14 || s[1] === 9) && before && !before[2]) { const v = verb(head.slice(0, -1) + String.fromCharCode(head.charCodeAt(head.length - 1) + 17)); if (v) return v; }
+      for (const o of KO_OPEN[s[1]] || []) { const v = verb(head + String.fromCharCode(0xac00 + (s[0] * 21 + o) * 28)); if (v) return v; }
+    }
+  }
+  return '';
+}
+
 function koBase(w, dict) {
   if (entry(dict, w)) return w;
   const verb = (stem) => (stem && entry(dict, `${stem}다`) ? `${stem}다` : '');
   for (const t of KO_HADA) if (w.endsWith(t) && w.length > t.length && entry(dict, `${w.slice(0, -t.length)}하다`)) return `${w.slice(0, -t.length)}하다`;
-  for (const p of KO_PARTICLES) if (w.endsWith(p) && w.length > p.length && entry(dict, w.slice(0, -p.length))) return w.slice(0, -p.length);
+  for (const p of KO_PARTICLES) if (w.endsWith(p) && w.length > p.length && entry(dict, w.slice(0, -p.length)) && !(w.length === 2 && /（助詞）/.test(dict[w[0]][1]))) return w.slice(0, -p.length); // 가요 は 가（助詞）＋요 ではない
   for (const t of KO_ENDINGS) if (w.endsWith(t) && w.length > t.length) { const v = verb(w.slice(0, -t.length)); if (v) return v; }
   // 終声に付く語尾：갑니다 → 가다、간・갈 → 가다
   const polite = w.endsWith('니다') || w.endsWith('니까'), cut = polite ? w.slice(0, -2) : w, last = syl(cut.at(-1) || '');
   if (last && (polite ? last[2] === 17 : last[2] === 4 || last[2] === 8)) return verb(cut.slice(0, -1) + noFinal(cut.at(-1)));
-  return '';
+  return koShort(w, verb);
 }
 
 const KO_L = ['g', 'kk', 'n', 'd', 'tt', 'r', 'm', 'b', 'pp', 's', 'ss', '', 'j', 'jj', 'ch', 'k', 't', 'p', 'h'];
@@ -219,10 +299,7 @@ export function candidates(w, lang) {
   const out = [w];
   if (lang === 'en') {
     out[0] = w.toLowerCase().replace(/’/g, "'");
-    for (const [tail, put] of EN_TAILS) {
-      const stem = out[0].slice(0, -tail.length);
-      if (out[0].endsWith(tail) && stem.length > 2) out.push(...(/([^aeiou])\1$/.test(stem) ? [stem.slice(0, -1)] : []), stem + put);
-    }
+    for (const [c] of enStems(out[0])) if (c.length > 2) out.push(c);
   }
   if (lang === 'ko') {
     const hada = KO_HADA.find((t) => w.endsWith(t) && w.length > t.length), p = KO_PARTICLES.find((t) => w.endsWith(t) && w.length > t.length + 1);

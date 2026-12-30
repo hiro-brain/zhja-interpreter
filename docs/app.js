@@ -1,4 +1,5 @@
-import { Transcript } from './transcript.js?v=20261230c';
+import { Transcript } from './transcript.js?v=20261231b';
+import { Link } from './link.js?v=20261231b';
 
 const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 const CONFIG = {
@@ -11,8 +12,8 @@ const CONFIG = {
 const SILENCE_LIMIT_MS = 10 * 60 * 1000; // 発話が10分なければ自動停止
 const SESSION_LIMIT_MS = 2 * 60 * 60 * 1000; // 切り忘れ対策
 const AWAY_LIMIT_MS = 30 * 60 * 1000;    // 画面を離れたまま続ける上限
-const MAX_BUFFER = 150;                  // 接続待ちの間にためる音声（約15秒）
-const MAX_RETRY = 4;
+const MAX_BUFFER = 600;                  // つながらない間にためる音声（1つ約0.1秒。約60秒）
+const RETRY_LIMIT_MS = 2 * 60 * 1000;    // つながらないまま、あきらめるまで
 
 const $ = (id) => document.getElementById(id);
 const toggle = $('toggle'), gate = $('gate'), settings = $('settings');
@@ -67,7 +68,7 @@ async function applyPrefs() {
   for (const r of settings.querySelectorAll('input[type=radio]')) r.checked = prefs[r.name] === r.value;
   render();
   if (prefs.pinyin === 'on' && !toPinyin) {
-    try { toPinyin = (await import('./vendor/pinyin-pro.mjs')).pinyin; render(); } catch (e) { console.error(e); }
+    try { toPinyin = (await import('./pinyin.js?v=20261231b')).pinyin; render(); } catch (e) { console.error(e); }
   }
   if (prefs.study === 'on') for (const l of studyLangs()) if (!kits[l]) loadWords(l).then(render, (e) => { console.error(e); setMessage('単語の辞書を読み込めませんでした。'); });
   if (prefs.study !== 'on') closeTip();
@@ -125,7 +126,8 @@ function studyNodes(text, lang) {
   return kit.tokens(text, lang, kit.dict, kit).map((x) => {
     if (!x.w) return x.text;
     const r = document.createElement('ruby'), base = document.createElement('span');
-    r.className = `w lv-${kit.band(lang, x)}${kept.has(`${lang}:${x.base || x.w}`) ? ' kept' : ''}${lang === 'en' || lang === 'ko' ? ' spaced' : ''}`;
+    r.memo = `${lang}:${x.base || x.w}`;
+    r.className = `w lv-${kit.band(lang, x)}${kept.has(r.memo) ? ' kept' : ''}${lang === 'en' || lang === 'ko' ? ' spaced' : ''}`;
     r.word = x; r.tabIndex = 0; r.setAttribute('role', 'button');
     base.textContent = x.w; // 線は文字のほうにだけ引く
     r.append(base);
@@ -234,7 +236,7 @@ class Pane {
       const prev = segs[i - 1];
       const restart = !!s.speaker && !!prev && prev.epoch !== s.epoch; // つなぎ直すと、同じ人でも別の文字になりうる
       const who = s.speaker && (restart || !prev?.speaker || seat[i] !== seat[i - 1] || personOf(s) !== personOf(prev)) ? letter(seat[i]) : '';
-      const key = JSON.stringify([who, seat[i], restart, s.lang, s.o, s.no, s.t, s.nt, s.closed, s.done, now, reader, prefs.pinyin, !!toPinyin, prefs.study, prefs.me, Object.keys(kits).length, memoVersion]);
+      const key = JSON.stringify([who, seat[i], restart, s.lang, s.o, s.no, s.t, s.nt, s.closed, s.done, now, reader, prefs.pinyin, !!toPinyin, prefs.study, prefs.me, Object.keys(kits).length]);
       if (r.key === key) return;
       r.key = key;
       const own = reader && s.lang === reader;
@@ -397,7 +399,7 @@ function reconnect() {
   if (s.paused) return; // 再開するときに新しい設定でつながる
   clearTimeout(s.timer);
   const old = s.ws;
-  s.ws = null; s.ready = false; s.retry = 0;
+  s.ws = null; s.ready = false; s.lostAt = 0;
   old?.close();
   setStatus('切り替え中');
   connect(s);
@@ -455,13 +457,16 @@ gate.addEventListener('close', () => {
 
 /* ---------- 接続 ---------- */
 function connect(s) {
-  const ws = new WebSocket(WS_URL, ['soniox-api-key', store.get()]);
+  const keys = ['soniox-api-key', store.get()];
+  const ws = window.nativeApp ? new WebSocket(WS_URL, keys) : new Link(WS_URL, keys, s.plain); // iOSアプリでは、切れたときの再開をアプリ側が行う
   s.ws = ws;
+  ws.onstate = (live) => { if (s.ws === ws) live ? gotSignal(s) : lostSignal(s); };
   ws.onopen = () => {
     if (s.ws !== ws) return;
     const terms = prefs.terms.split('\n').map((t) => t.trim()).filter(Boolean).slice(0, 200);
     ws.send(JSON.stringify({
       ...CONFIG,
+      ...(!s.plain && { enable_reconnect: true }), // 切れても、同じ会話の続きから再開できるようにする
       enable_speaker_diarization: prefs.who !== 'off',
       ...(prefs.partner === ANY
         ? { language_hints: Object.keys(LANGS), translation: { type: 'one_way', target_language: prefs.me } }
@@ -470,30 +475,34 @@ function connect(s) {
     }));
     for (const b of s.buffer) ws.send(b);
     s.buffer = [];
-    s.ready = true;
-    if (!s.stopping) setStatus('聞き取り中');
+    s.ready = true; s.openAt = Date.now();
   };
   ws.onmessage = (ev) => {
     if (s.ws !== ws) return;
     const m = JSON.parse(ev.data);
     if (m.error_code) {
       console.error('soniox', m.error_code, m.error_type, m.error_message);
+      if (m.error_code === 400 && !s.plain) { s.plain = s.again = true; return; } // 再開の機能を断られたのかもしれない。使わずに、もう一度だけつなぐ
       s.badKey = m.error_code === 401;
       s.fatal = fatalMessage(m);
       if (m.error_code === 402) s.action = { label: '開く', run: () => window.open(`https://console.soniox.com/org/${m.error_type?.includes('budget') ? 'limits' : 'billing/overview'}/`, '_blank', 'noopener') };
       return;
     }
-    if (m.tokens?.length) { s.lastHeard = Date.now(); s.retry = 0; transcript.apply(m.tokens); render(); speakNew(); }
-    if (m.finished) ws.close();
+    if (m.tokens?.length) { s.lastHeard = Date.now(); s.lostAt = 0; transcript.apply(m.tokens); render(); speakNew(); }
+    if (m.finished) { ws.close(); s.finish?.(); }
   };
+  ws.onrenew = () => { if (s.ws === ws) { transcript.closeAll(); render(); } }; // iOSアプリが裏でつなぎ直した（話者の番号が変わる）
   ws.onclose = () => {
     if (s.ws !== ws) return;
     s.ready = false; s.ws = null;
     transcript.closeAll(); render();
+    const later = s.buffer; s.buffer = [];
+    hold(s, [...(ws.rest?.() || []), ...later]); // まだ訳されていない音声は、次の接続で送る
     if (s.stopping) return s.finish?.();
     if (session !== s) return;
     if (s.badKey) { stop(); return askPass(true); }
     if (s.fatal) return stop(s.fatal, s.action);
+    if (s.again) { s.again = false; return connect(s); }
     retry(s);
   };
 }
@@ -504,9 +513,27 @@ function fatalMessage(m) {
   return null; // 一時的なエラーは再接続する
 }
 function retry(s) {
-  if (++s.retry > MAX_RETRY) return stop('接続できませんでした。電波を確認して丸いボタンを押してください。');
-  setStatus('再接続中');
-  s.timer = setTimeout(() => connect(s), 500 * 2 ** (s.retry - 1));
+  const now = Date.now();
+  if (!s.lostAt || (s.openAt && now - s.openAt > 10000)) { s.lostAt = now; s.retry = 0; } // しばらく続いたあとの切断は、数え直す
+  s.openAt = 0;
+  if (now - s.lostAt > RETRY_LIMIT_MS) return stop('2分たってもつながらないので停止しました。電波を確認して、丸いボタンを押してください。');
+  lostSignal(s);
+  s.timer = setTimeout(() => connect(s), Math.min(5000, 500 * 2 ** s.retry++));
+}
+// 電波が途切れたとき・戻ったとき
+function lostSignal(s) { s.outAt ||= Date.now(); if (!s.stopping) setStatus('再接続中'); }
+function gotSignal(s) {
+  const { told, missed } = s;
+  s.outAt = 0; s.told = false; s.missed = 0;
+  if (s.stopping) return;
+  setStatus('聞き取り中');
+  if (missed) setMessage(`電波が途切れていた間の、約${Math.ceil(missed / 10)}秒分は訳せませんでした。`); else if (told) setMessage('');
+}
+// つながるまで音声をためる。あふれた古い分は訳せない
+function hold(s, list) {
+  s.buffer.push(...list);
+  const over = s.buffer.length - MAX_BUFFER;
+  if (over > 0) { s.buffer.splice(0, over); s.missed += over; }
 }
 
 /* ---------- 開始・停止 ---------- */
@@ -517,7 +544,7 @@ function setButton(on) {
 }
 async function start() {
   if (!store.get()) return askPass(false);
-  const s = { buffer: [], ready: false, retry: 0, bytes: 0, used: 0, lastHeard: Date.now(), began: Date.now() };
+  const s = { buffer: [], ready: false, retry: 0, missed: 0, bytes: 0, used: 0, lastHeard: Date.now(), began: Date.now() };
   session = s;
   setMessage(''); setStatus('準備中');
   setButton(true); setTime(0);
@@ -528,7 +555,7 @@ async function start() {
     s.ctx.resume();
     s.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
     if (session !== s) return release(s);
-    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261230c');
+    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261231b');
     if (session !== s) return release(s);
     s.node = new AudioWorkletNode(s.ctx, 'pcm', { numberOfOutputs: 1 });
     s.node.port.onmessage = ({ data }) => {
@@ -541,28 +568,32 @@ async function start() {
       setLevel(peak / 32768);
       if (speaking) pcm.fill(0); // 読み上げた声を訳し直さないよう無音にする
       if (s.ready && s.ws?.readyState === WebSocket.OPEN) s.ws.send(data);
-      else { s.buffer.push(data); if (s.buffer.length > MAX_BUFFER) s.buffer.shift(); }
+      else hold(s, [data]);
     };
     s.ctx.createMediaStreamSource(s.stream).connect(s.node);
     s.node.connect(s.ctx.destination); // 出力は無音。処理を動かし続けるために必要
     s.track = s.stream.getAudioTracks()[0];
     s.track.onmute = s.track.onunmute = s.ctx.onstatechange = () => checkMic(s);
-    s.track.onended = () => { if (session === s) stop('マイクが切れました。丸いボタンを押すと再開します。'); };
+    s.track.onended = (e) => { if (session === s) stop(e?.reason || 'マイクが切れました。丸いボタンを押すと再開します。'); };
   } catch (e) {
     console.error(e);
     if (session !== s) return release(s);
     return stop(e.name === 'NotAllowedError'
-      ? 'マイクが許可されていません。アドレスバーのメニューか、設定アプリのSafari→マイクで許可してください。'
+      ? (window.nativeApp ? 'マイクが許可されていません。設定アプリの「中日通訳」でマイクをオンにしてください。' : 'マイクが許可されていません。アドレスバーのメニューか、設定アプリのSafari→マイクで許可してください。')
       : `マイクを使えませんでした（${e.name}）。`);
   }
   s.watch = setInterval(() => {
+    if (Date.now() - (s.tick || Date.now()) > 5000) s.lastHeard = Date.now(); // 画面側だけ休んでいた。届いていた訳をこれから受け取る
+    s.tick = Date.now();
     setTime(Date.now() - s.began);
     countUsage(s);
+    if (s.outAt && !s.told && Date.now() - s.outAt > 6000) { s.told = true; setMessage('電波が途切れています。話した内容を1分ほどためておき、つながりしだい訳します。'); }
     if (Date.now() - s.began > SESSION_LIMIT_MS) return stop('2時間たったので停止しました。続ける場合は丸いボタンを押してください。');
     if (document.hidden && s.away && Date.now() - s.away.at > AWAY_LIMIT_MS) return stop('画面を離れて30分たったので停止しました。');
     if (Date.now() - s.lastHeard > SILENCE_LIMIT_MS) stop('10分間発話がなかったので停止しました。');
   }, 500);
   keepAwake();
+  s.outAt = Date.now();
   connect(s);
 }
 
@@ -575,12 +606,12 @@ function checkMic(s) {
     if (s.away) s.away.cut = true;
     clearTimeout(s.timer);
     const old = s.ws;
-    s.ws = null; s.ready = false; s.buffer = [];
+    s.ws = null; s.ready = false; s.buffer = []; s.outAt = 0;
     old?.close();
     transcript.closeAll(); render(); setLevel(0);
     setStatus('マイク休止中');
   } else if (ok && s.paused) {
-    s.paused = false; s.retry = 0; s.lastHeard = Date.now();
+    s.paused = false; s.lostAt = 0; s.lastHeard = Date.now();
     setStatus('再開中');
     connect(s);
   }
@@ -619,7 +650,7 @@ async function stop(message = '', action) {
     // 最後の発言の訳が届くまで少し待つ
     setStatus('最後の訳を待っています');
     toggle.disabled = true;
-    await new Promise((done) => { s.finish = done; s.ws.send(''); setTimeout(done, 3000); });
+    await new Promise((done) => { s.finish = done; s.ws.send(''); setTimeout(done, s.ws.live === false ? 8000 : 3000); }); // つなぎ直しの途中なら、長めに待つ
   }
   const ws = s.ws; s.ws = null; ws?.close();
   transcript.closeAll(); render();
@@ -667,10 +698,10 @@ async function copyText(segs) {
 /* ---------- 単語 ---------- */
 // 辞書と読みの道具は、学習表示を入れたときに、その言語の分だけ読み込む
 const kits = {}, kitLoads = {};
-let memoVersion = 0, wordView = { memo: false, line: '', lang: '', words: [] };
+let wordView = { memo: false, line: '', lang: '', words: [] };
 const STUDY = ['zh', 'ja', 'en', 'ko'];
 const studyLangs = () => (prefs.partner === ANY ? STUDY : [prefs.partner]).filter((l) => l !== prefs.me && STUDY.includes(l));
-const loadWords = (lang) => (kitLoads[lang] ||= Promise.all([import('./words.js?v=20261230c'), import('./lookup.js?v=20261230c'), import(`./dict-${lang}.js?v=20261230c`), lang === 'zh' ? import('./vendor/pinyin-pro.mjs') : {}])
+const loadWords = (lang) => (kitLoads[lang] ||= Promise.all([import('./words.js?v=20261231b'), import('./lookup.js?v=20261231b'), import(`./dict-${lang}.js?v=20261231b`), lang === 'zh' ? import('./pinyin.js?v=20261231b') : {}])
   .then(([w, k, d, p]) => (kits[lang] = { ...w, ...k, dict: d.default, pinyin: p.pinyin }), (e) => { delete kitLoads[lang]; throw e; }));
 const memoId = (m) => `${m.lang || 'zh'}:${m.w}`;
 // メモには、活用・変化する前の形で入れる。読みもその形のものにする
@@ -684,10 +715,14 @@ function toggleMemo(x, lang, line) {
   const item = x.lang ? x : memoItem(x, lang, line), now = readMemo();
   saveMemo(now.some((m) => memoId(m) === memoId(item)) ? now.filter((m) => memoId(m) !== memoId(item)) : [...now, item]);
 }
-let memoCache = null; // 行を描くたびに保存先を読まないよう、覚えておく
+let memoCache = null, memoSet = null; // 行を描くたびに保存先を読まないよう、覚えておく
 const readMemo = () => { try { return (memoCache ||= JSON.parse(localStorage.getItem('vocab')) || []); } catch { return (memoCache = []); } };
-const memoWords = () => new Set(readMemo().map(memoId));
-function saveMemo(list) { memoVersion++; memoCache = list; try { localStorage.setItem('vocab', JSON.stringify(list)); } catch { setMessage('単語メモを保存できませんでした。'); } }
+const memoWords = () => (memoSet ||= new Set(readMemo().map(memoId)));
+function saveMemo(list) {
+  memoCache = list; memoSet = null;
+  for (const r of document.querySelectorAll('.pane ruby.w')) r.classList.toggle('kept', memoWords().has(r.memo)); // 行は描き直さず、印だけ付け替える（長い会話で固まらないように）
+  try { localStorage.setItem('vocab', JSON.stringify(list)); } catch { setMessage('単語メモを保存できませんでした。'); }
+}
 async function openWords(line, lang) { // line が空なら、単語メモを開く
   try {
     const kit = line && await loadWords(lang);
@@ -725,7 +760,7 @@ function paintWords() {
     if (levelOf(l, m.lv)) add('em', levelOf(l, m.lv));
     add('p', m.mean ?? m.ja ?? '', m.meanLang || (l === 'ja' ? 'zh-Hans' : 'ja'));
     if (!(m.mean ?? m.ja)) b.lastChild.textContent = '（意味は未収録）';
-    b.onclick = () => { toggleMemo(m); paintWords(); render(); };
+    b.onclick = () => { toggleMemo(m); paintWords(); };
     li.append(b);
     return li;
   }));
@@ -783,7 +818,7 @@ function placeTip() {
   tip.style.top = `${r.bottom + h + 12 < innerHeight ? r.bottom + 6 : Math.max(8, r.top - h - 6)}px`;
 }
 function closeTip() { $('tip').hidden = true; tipFor = null; }
-$('tipKeep').addEventListener('click', () => { toggleMemo(tipFor.x, tipFor.lang, tipFor.line); closeTip(); render(); });
+$('tipKeep').addEventListener('click', () => { toggleMemo(tipFor.x, tipFor.lang, tipFor.line); closeTip(); });
 $('tipAll').addEventListener('click', () => { const { line, lang } = tipFor; closeTip(); openWords(line, lang); });
 $('memoShow').addEventListener('click', () => { settings.close(); openWords(''); });
 document.addEventListener('click', (e) => { if (!e.target.closest('#tip, ruby.w')) closeTip(); });
