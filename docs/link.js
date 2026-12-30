@@ -5,7 +5,7 @@
 // 仕様：https://docs.soniox.com/stt/rt/stream-reconnect.mdx と https://docs.soniox.com/stt/rt/connection-keepalive.mdx
 // onstate(true) は、最初の返事が来たとき・再開できたとき。onstate(false) は、切れたとき。
 // 再開できないとき（時間切れ・断られた）は onclose を呼ぶ。rest() で、まだ訳されていない音声を受け取り、新しい接続で送る
-export const TIMES = { tick: 500, ping: 5000, late: 5000, first: 10000, dial: 8000, resume: 25000 };
+export const TIMES = { tick: 500, ping: 5000, late: 5000, first: 10000, dial: 8000, again: 1000, resume: 25000 };
 const BYTES_PER_MS = 32; // 16kHz・16bit
 
 export class Link {
@@ -98,7 +98,7 @@ export class Link {
     const now = Date.now(), first = !this.#lostAt;
     if (first) { this.#lostAt = now; this.onstate?.(false); }
     if (now - this.#lostAt > TIMES.resume) return this.#end();
-    this.#wait = setTimeout(() => this.#dial(this.#url, { type: 'reconnect', reconnect_token: this.#token, last_seq: this.#seq }), first ? 0 : 1000);
+    this.#wait = setTimeout(() => this.#dial(this.#url, { type: 'reconnect', reconnect_token: this.#token, last_seq: this.#seq }), first ? 0 : TIMES.again);
   }
   #drop(code) {
     const ws = this.#ws;

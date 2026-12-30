@@ -28,9 +28,11 @@
 ## 構成
 
 - `docs/app.js`：録音、接続、表示、読み上げ
+- `docs/link.js`：Sonioxとの接続。切れたら、同じ会話の続きから再開する
 - `docs/transcript.js`：原文と訳文の振り分け
 - `docs/worklet.js`：音声の変換（16kHz PCM）
+- `docs/pinyin.js`：ピンインの読み違いを直す
 - `docs/lookup.js`：学習用の辞書にない単語を、公開辞書とWiktionaryで調べる
 - `docs/open/`：公開辞書（出典と利用条件は `docs/open/LICENSE.txt`）
 - `docs/vendor/pinyin-pro.mjs`：ピンイン変換（pinyin-pro 3.29.5、MIT）
-- 更新するときは、`docs/index.html` と `docs/app.js` にある `?v=` の値を全部そろえて変える（端末に古い部品が残るのを防ぐ）。
+- 更新するときは、`docs/index.html`・`docs/app.js`・`docs/lookup.js` にある `?v=` の値を全部そろえて変える（端末に古い部品が残るのを防ぐ）。

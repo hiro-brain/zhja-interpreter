@@ -1,5 +1,5 @@
-import { Transcript } from './transcript.js?v=20261231b';
-import { Link } from './link.js?v=20261231b';
+import { Transcript } from './transcript.js?v=20261231c';
+import { Link } from './link.js?v=20261231c';
 
 const WS_URL = 'wss://stt-rt.soniox.com/transcribe-websocket';
 const CONFIG = {
@@ -29,6 +29,8 @@ const LANGS = { // own: その言語での呼び名（相手に見せて選ん�
 };
 const ANY = 'any'; // 何語でも自分の言語に訳す（一方向）
 const SIZES = [13, 15, 17, 20, 24, 29, 35, 42];
+// 古い Safari（16.4 より前）は pinyin.js の書き方を読めないので、直す前の読みを使う
+const loadPinyin = () => import('./pinyin.js?v=20261231c').catch(() => import('./vendor/pinyin-pro.mjs'));
 const prefs = { me: 'ja', partner: 'zh', view: 'list', who: 'auto', away: 'off', source: 'on', pinyin: 'off', study: 'off', speak: 'partner', size: 24, terms: '' };
 try {
   const old = JSON.parse(localStorage.getItem('prefs') || '{}');
@@ -68,7 +70,7 @@ async function applyPrefs() {
   for (const r of settings.querySelectorAll('input[type=radio]')) r.checked = prefs[r.name] === r.value;
   render();
   if (prefs.pinyin === 'on' && !toPinyin) {
-    try { toPinyin = (await import('./pinyin.js?v=20261231b')).pinyin; render(); } catch (e) { console.error(e); }
+    try { toPinyin = (await loadPinyin()).pinyin; render(); } catch (e) { console.error(e); }
   }
   if (prefs.study === 'on') for (const l of studyLangs()) if (!kits[l]) loadWords(l).then(render, (e) => { console.error(e); setMessage('単語の辞書を読み込めませんでした。'); });
   if (prefs.study !== 'on') closeTip();
@@ -544,7 +546,7 @@ function setButton(on) {
 }
 async function start() {
   if (!store.get()) return askPass(false);
-  const s = { buffer: [], ready: false, retry: 0, missed: 0, bytes: 0, used: 0, lastHeard: Date.now(), began: Date.now() };
+  const s = { buffer: [], ready: false, retry: 0, missed: 0, plain: !!window.nativeApp, bytes: 0, used: 0, lastHeard: Date.now(), began: Date.now() };
   session = s;
   setMessage(''); setStatus('準備中');
   setButton(true); setTime(0);
@@ -555,7 +557,7 @@ async function start() {
     s.ctx.resume();
     s.stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1 } });
     if (session !== s) return release(s);
-    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261231b');
+    await s.ctx.audioWorklet.addModule('./worklet.js?v=20261231c');
     if (session !== s) return release(s);
     s.node = new AudioWorkletNode(s.ctx, 'pcm', { numberOfOutputs: 1 });
     s.node.port.onmessage = ({ data }) => {
@@ -701,7 +703,7 @@ const kits = {}, kitLoads = {};
 let wordView = { memo: false, line: '', lang: '', words: [] };
 const STUDY = ['zh', 'ja', 'en', 'ko'];
 const studyLangs = () => (prefs.partner === ANY ? STUDY : [prefs.partner]).filter((l) => l !== prefs.me && STUDY.includes(l));
-const loadWords = (lang) => (kitLoads[lang] ||= Promise.all([import('./words.js?v=20261231b'), import('./lookup.js?v=20261231b'), import(`./dict-${lang}.js?v=20261231b`), lang === 'zh' ? import('./pinyin.js?v=20261231b') : {}])
+const loadWords = (lang) => (kitLoads[lang] ||= Promise.all([import('./words.js?v=20261231c'), import('./lookup.js?v=20261231c'), import(`./dict-${lang}.js?v=20261231c`), lang === 'zh' ? loadPinyin() : {}])
   .then(([w, k, d, p]) => (kits[lang] = { ...w, ...k, dict: d.default, pinyin: p.pinyin }), (e) => { delete kitLoads[lang]; throw e; }));
 const memoId = (m) => `${m.lang || 'zh'}:${m.w}`;
 // メモには、活用・変化する前の形で入れる。読みもその形のものにする
